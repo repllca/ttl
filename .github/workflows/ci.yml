@@ -176,6 +176,99 @@ jobs:
           print('ALL REAL TERA TERM 5.4.1 E2E ASSERTIONS PASSED!')
           "@
 
+      - name: Run Real Tera Term 5.4.1 login_check.ttl E2E
+        shell: pwsh
+        run: |
+          $ws = (Get-Location).Path
+          $credCsv = Join-Path $ws "ci_cred_lc.csv"
+          $devCsv  = Join-Path $ws "ci_device_lc.csv"
+          $logDir  = Join-Path $ws "ci_logs_lc"
+
+          @(
+            "# Pattern,Username,Password,EnablePassword,Protocol",
+            "CiscoStd,admin,Pass1234,EnablePass123,"
+          ) | Set-Content -Path $credCsv -Encoding UTF8
+
+          @(
+            "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile",
+            "LC-DIRECT,192.168.10.1,admin,Pass1234,EnablePass123,ssh,commands_cisco.txt",
+            "LC-CRED,192.168.10.252,,,,,commands_cisco.txt"
+          ) | Set-Content -Path $devCsv -Encoding UTF8
+
+          $srvOut = Join-Path $ws "ci_lc_server_out.log"
+          $srvErr = Join-Path $ws "ci_lc_server_err.log"
+          $srv = Start-Process -FilePath "python" -ArgumentList "tests/real_ssh_ci_server.py" -RedirectStandardOutput $srvOut -RedirectStandardError $srvErr -PassThru -NoNewWindow
+          Start-Sleep -Seconds 2
+
+          try {
+            $lcTtl = Join-Path $ws "login_check.ttl"
+            $macroArgs = @(
+              "/V",
+              "`"$lcTtl`"",
+              "`"$logDir`"",
+              "mock_pass",
+              "`"$devCsv`"",
+              "`"$credCsv`"",
+              "1",
+              "127.0.0.1",
+              "2222",
+              "bastion_user"
+            )
+            Write-Host "Launching real ttpmacro.exe (login_check.ttl): $env:TTPMACRO_EXE $($macroArgs -join ' ')"
+            $proc = Start-Process -FilePath $env:TTPMACRO_EXE -ArgumentList $macroArgs -PassThru
+            $deadline = (Get-Date).AddSeconds(45)
+            $done = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                $done = $true
+                break
+              }
+              $sumFile = Get-ChildItem -Path $logDir -Filter "summary_*.csv" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($sumFile) {
+                $sumLines = (Get-Content $sumFile.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("Timestamp") })
+                if ($sumLines.Count -ge 2) {
+                  Start-Sleep -Seconds 2
+                  $done = $true
+                  break
+                }
+              }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            }
+            if (-not $done) {
+              Write-Host "=== LC CI SERVER STDOUT ==="
+              if (Test-Path $srvOut) { Get-Content $srvOut }
+              Write-Host "=== LC CI SERVER STDERR ==="
+              if (Test-Path $srvErr) { Get-Content $srvErr }
+              Write-Error "Real ttpmacro.exe login_check.ttl did not complete within 45s!"
+              exit 1
+            }
+            Write-Host "Real Tera Term 5.4.1 login_check.ttl completed cleanly!"
+          }
+          finally {
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+            Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+
+          python -c @"
+          import glob, os
+          log_dir = r'$logDir'
+          sums = glob.glob(os.path.join(log_dir, 'summary_*.csv'))
+          assert sums, f'No summary CSV found in {log_dir}'
+          with open(sums[-1], 'r', encoding='utf-8') as f:
+              txt = f.read()
+          print('=== REAL TERA TERM LOGIN_CHECK SUMMARY ===\n' + txt)
+          rows = {l.split(',')[1]: l.split(',') for l in txt.splitlines() if l.strip() and not l.startswith('Timestamp')}
+          assert rows['LC-DIRECT'][5] == 'OK' and 'Login OK' in rows['LC-DIRECT'][6] and rows['LC-DIRECT'][8] == 'Direct(device.csv)', rows
+          assert rows['LC-CRED'][5] == 'OK' and 'Login OK' in rows['LC-CRED'][6] and rows['LC-CRED'][8] == 'CiscoStd', rows
+          dev_logs = glob.glob(os.path.join(log_dir, '**', '*.log'), recursive=True)
+          assert dev_logs == [], f'Unexpected device logs in login_check mode: {dev_logs}'
+          print('ALL REAL TERA TERM 5.4.1 LOGIN_CHECK ASSERTIONS PASSED!')
+          "@
+
       - name: Upload Windows Logs Artifact
         if: always()
         uses: actions/upload-artifact@v4
