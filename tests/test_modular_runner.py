@@ -16,8 +16,10 @@ from tests.ttl_engine import TTLEngine
 
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN_TTL = os.path.join(WORKSPACE_DIR, "runner.ttl")
+LOGIN_CHECK_TTL = os.path.join(WORKSPACE_DIR, "login_check.ttl")
 MODULAR_FILES = [
     MAIN_TTL,
+    LOGIN_CHECK_TTL,
     os.path.join(WORKSPACE_DIR, "lib", "init.ttl"),
     os.path.join(WORKSPACE_DIR, "lib", "auth.ttl"),
     os.path.join(WORKSPACE_DIR, "lib", "exec_device.ttl"),
@@ -31,7 +33,7 @@ VALID_TTL_5X_COMMANDS = {
     "strconcat", "strcopy", "strcompare", "strlen", "strscan", "sprintf", "sprintf2",
     "strsplit", "strtrim", "strdim", "tolower", "toupper", "strmatch", "getdate",
     "logopen", "logwrite", "logclose", "pause", "mpause", "timeout", "end", "exit", "goto",
-    "include", "if", "then", "else", "elseif", "endif",
+    "include", "if", "ifdefined", "then", "else", "elseif", "endif",
     "closett", "call", "return", "exec", "getdir", "setdir", "testlink",
     "statusbox", "closesbox", "settitle",
 }
@@ -306,6 +308,63 @@ class TestModularTTLEndToEnd(unittest.TestCase):
                 clines = [l.strip() for l in f if l.strip()]
             self.assertEqual(clines[1], "TelnetPat,admin,Pass1234,EnablePass123,telnet")
             self.assertEqual(clines[2], "CiscoPat,admin,Pass1234,EnablePass123,ssh")
+        finally:
+            for p in (temp_cred, temp_dev):
+                if os.path.exists(p):
+                    os.remove(p)
+
+    def test_login_check_mode_skips_commands_and_device_logs(self):
+        """
+        Running login_check.ttl sets LOGIN_ONLY_MODE=1:
+        - Verifies login across devices and records summary/resolved/attempts CSVs with Pattern names
+        - Skips enable, paging disable, device log creation, and command execution
+        """
+        logs_dir = self._clean_logs()
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_cred:
+            tf_cred.write(
+                "# Pattern,Username,Password,EnablePassword,Protocol\n"
+                "WrongPat,w1,WRONG_PASS,,\n"
+                "CiscoPat,admin,Pass1234,EnablePass123,ssh\n"
+            )
+            temp_cred = tf_cred.name
+
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_dev:
+            tf_dev.write(
+                "CHK-OK,192.168.10.1,,,,ssh,commands_cisco.txt\n"
+                "CHK-NG,192.168.10.254,,,,ssh,commands_cisco.txt\n"
+            )
+            temp_dev = tf_dev.name
+
+        try:
+            session = MockSession()
+            engine = TTLEngine(
+                WORKSPACE_DIR,
+                session,
+                params=["login_check.ttl", "logs", "mock_pass", temp_dev, temp_cred],
+            )
+            engine.load_script(LOGIN_CHECK_TTL)
+            engine.run(strict_402=False)
+
+            summary_files = glob.glob(os.path.join(logs_dir, "summary_*.csv"))
+            resolved_files = glob.glob(os.path.join(logs_dir, "resolved_accounts_*.csv"))
+            attempts_files = glob.glob(os.path.join(logs_dir, "attempts_*.csv"))
+            self.assertEqual(len(summary_files), 1)
+            self.assertEqual(len(resolved_files), 1)
+            self.assertEqual(len(attempts_files), 1)
+
+            with open(summary_files[0], "r", encoding="utf-8") as f:
+                summary = f.read()
+            self.assertIn("CHK-OK,192.168.10.1,ssh,>,OK,Login OK (Candidate #2 matched),admin,CiscoPat", summary)
+            self.assertIn("CHK-NG,192.168.10.254,ssh,?,NG", summary)
+
+            with open(resolved_files[0], "r", encoding="utf-8") as f:
+                resolved = f.read()
+            self.assertIn("CHK-OK,192.168.10.1,CiscoPat,admin,ssh,OK", resolved)
+
+            # No device individual logs should be created in login-only mode
+            dev_logs = glob.glob(os.path.join(logs_dir, "**", "*.log"), recursive=True)
+            self.assertEqual(dev_logs, [])
+            self.assertFalse(os.path.exists(os.path.join(logs_dir, "devices")))
         finally:
             for p in (temp_cred, temp_dev):
                 if os.path.exists(p):

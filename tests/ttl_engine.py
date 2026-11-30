@@ -257,6 +257,26 @@ class TTLEngine:
             self.pc += 1
             return
 
+        # 6e. ifdefined <var> (Tera Term 4.66+)
+        if cmd == "ifdefined":
+            name = parts[1]
+            if name in self.vars:
+                val = self.vars[name]
+                if isinstance(val, list):
+                    self.vars["result"] = 4
+                elif isinstance(val, int) and not isinstance(val, bool):
+                    self.vars["result"] = 1
+                elif isinstance(val, str):
+                    self.vars["result"] = 3
+                else:
+                    self.vars["result"] = 1
+            elif name in self.labels:
+                self.vars["result"] = 5
+            else:
+                self.vars["result"] = 0
+            self.pc += 1
+            return
+
         # 7. strscan <strvar> <substr>
         if cmd == "strscan":
             str_var = parts[1]

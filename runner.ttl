@@ -23,6 +23,10 @@ DEF_DEV_LOG_SUBDIR = 'devices'      ; 機器個別ログを別ディレクトリ
 DEF_CMD_NAME   = 'commands_universal.txt'
 
 REORDER_CRED_CSV         = 1        ; 1: 成功したcredentials.csvの行をリアルタイムで先頭へ移動
+ifdefined LOGIN_ONLY_MODE
+if result = 0 then
+    LOGIN_ONLY_MODE      = 0        ; 1: ログイン可否の確認のみ実施(コマンド実行・機器ログ保存をスキップ)
+endif
 SILENT_MODE              = 0        ; 1: 完了/エラーダイアログを非表示(CI・無人バッチ実行用)
 FALLBACK_TO_CRED_FILE    = 0        ; 1: device.csv固有PW失敗時にcredentials.csvも試行
 FALLBACK_TO_BASTION_CRED = 0        ; 0: 空欄時に踏み台ユーザーを自動流用しない(推奨)
@@ -288,7 +292,11 @@ if ALREADY_CONNECTED = 0 then
     endif
 endif
 if SILENT_MODE = 0 then
-    sprintf2 END_MSG '全機器の処理が完了しました。%s対象: %d台 (OK: %d / NG: %d)%s保存先: %s' CRLF TOTAL_COUNT OK_COUNT NG_COUNT CRLF LOG_DIR
+    if LOGIN_ONLY_MODE = 1 then
+        sprintf2 END_MSG '全機器のログイン確認が完了しました。%s対象: %d台 (OK: %d / NG: %d)%s結果CSV: %s' CRLF TOTAL_COUNT OK_COUNT NG_COUNT CRLF LOG_DIR
+    else
+        sprintf2 END_MSG '全機器の処理が完了しました。%s対象: %d台 (OK: %d / NG: %d)%s保存先: %s' CRLF TOTAL_COUNT OK_COUNT NG_COUNT CRLF LOG_DIR
+    endif
     messagebox END_MSG '完了'
 endif
 end

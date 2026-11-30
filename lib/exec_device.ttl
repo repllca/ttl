@@ -5,6 +5,27 @@
 mpause 400
 flushrecv
 
+; --- 0. ログイン確認専用モード (LOGIN_ONLY_MODE = 1) ---
+; enable/ページング解除/機器個別ログ取得/コマンド実行をスキップして安全切断のみ行う
+if LOGIN_ONLY_MODE = 1 then
+    if INIT_PROMPT_IDX = 1 then
+        PROMPT_SYMBOL = '>'
+    elseif INIT_PROMPT_IDX = 3 then
+        PROMPT_SYMBOL = '$'
+    elseif INIT_PROMPT_IDX = 5 then
+        PROMPT_SYMBOL = ']'
+    else
+        PROMPT_SYMBOL = '#'
+    endif
+    DEV_STATUS = 'OK'
+    if AUTH_ATTEMPT > 1 then
+        sprintf2 DEV_DETAIL 'Login OK (Candidate #%d matched)' AUTH_ATTEMPT
+    else
+        DEV_DETAIL = 'Login OK'
+    endif
+    goto cleanup_device
+endif
+
 ; --- 1. 特権昇格 (一般モード '>' のみ enable -> 非対応なら Yamaha administrator) ---
 if INIT_PROMPT_IDX >= 2 goto disable_paging
 sendln 'enable'

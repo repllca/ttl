@@ -34,7 +34,8 @@
 
 ```text
 .
-├── runner.ttl               # ★分割版メインマクロ（Tera Term 5.x / 5.4.1 向け・おすすめ）
+├── runner.ttl               # ★分割版メインマクロ（Tera Term 5.x / 5.4.1 向け・通常ログ収集）
+├── login_check.ttl          # ★ログイン可否確認専用マクロ（コマンド実行・機器ログ保存をスキップ）
 ├── lib/                     # runner.ttl から include される機能別モジュール群
 │   ├── init.ttl             #   起動設定・パス解決・ログCSV/devicesフォルダ準備・踏み台接続
 │   ├── auth.ttl             #   credentials.csv 選択・リアルタイム先頭移動・SSH/Telnet 2段階ログイン
@@ -60,7 +61,8 @@
 ```
 
 ### マクロの使い分け
-- **`runner.ttl` ＋ `lib/`（おすすめ / Tera Term 5.x・5.4.1 対応）**: `include` による役割別ファイル分割とモダン命令を採用し、`credentials.csv` のリアルタイム先頭移動・結果CSVへのパスワード出力・`logs\devices\` 分離・無人実行（`SILENT_MODE`）を備えた最新版です。GitHub Actions 上で本物の Tera Term 5.4.1（`ttpmacro.exe`）＋実 SSH2/Telnet サーバによる E2E 検証も行っています。
+- **`runner.ttl` ＋ `lib/`（おすすめ / Tera Term 5.x・5.4.1 対応）**: `include` による役割別ファイル分割とモダン命令を採用し、`credentials.csv` のリアルタイム先頭移動・結果CSVへのパターン名出力・`logs\devices\` 分離・無人実行（`SILENT_MODE`）を備えた最新版です。GitHub Actions 上で本物の Tera Term 5.4.1（`ttpmacro.exe`）＋実 SSH2/Telnet サーバによる E2E 検証も行っています。
+- **`login_check.ttl`（ログイン可否の事前確認専用 / Tera Term 5.x・5.4.1 対応）**: `LOGIN_ONLY_MODE = 1` で `runner.ttl` を実行します。特権昇格（`enable`）・ページング解除・コマンド実行・機器個別ログ保存をすべてスキップして即切断し、「今わかっているパスワードでどの機器に入れるか／どのパターン名で開いたか」だけを高速に `summary_*.csv`・`resolved_accounts_*.csv`・`attempts_*.csv` へ出力します。
 - **`device_runner.ttl`（互換用レガシー版 / Tera Term 4.02〜4.x）**: 1ファイル完結・インライン複数候補（`user1|user2`）を含む旧バージョンです（※新機能は `runner.ttl` のみに実装されています）。
 
 ---
@@ -101,9 +103,10 @@ SW-LEGACY-01,192.168.10.5,admin,Pass1234,,telnet,commands_cisco.txt
 ## 実行手順
 
 1. `device.csv` と `credentials.csv`（必要に応じて `commands_*.txt`）を編集します。
-2. Tera Term を起動し、**[コントロール] > [マクロ]** から `device_runner.ttl` を選択します（踏み台に接続済みの状態で起動するとそのまま踏み台セッションを流用します）。
-3. ポップアップ画面で対象 CSV・パスワード CSV・ログ保存先フォルダを確認し、踏み台サーバの接続情報（未接続時）を入力します。
-4. 完了後、指定フォルダ（デフォルト `logs/`）に機器別ログと各種サマリ CSV が出力されます。
+2. Tera Term を起動し、**[コントロール] > [マクロ]** から以下を選択します（踏み台に接続済みの状態で起動するとポップアップなしでそのまま踏み台セッションを流用します）。
+   - **ログインできるかだけ先に試したい場合**: `login_check.ttl`
+   - **通常どおりログ収集まで実行する場合**: `runner.ttl`
+3. 完了後、`logs/` フォルダに各種サマリ CSV（通常収集時は `logs/devices/` に機器別ログ）が出力されます。
 
 ---
 

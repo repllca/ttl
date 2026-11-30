@@ -105,12 +105,16 @@ endif
 sprintf2 MKDIR_CMD 'cmd /c mkdir "%s"' LOG_DIR
 exec MKDIR_CMD
 mpause 400
-strlen DEF_DEV_LOG_SUBDIR
-if result > 0 then
-    sprintf2 DEV_LOG_DIR '%s\%s' LOG_DIR DEF_DEV_LOG_SUBDIR
-    sprintf2 MKDIR_DEV_CMD 'cmd /c mkdir "%s"' DEV_LOG_DIR
-    exec MKDIR_DEV_CMD
-    mpause 200
+if LOGIN_ONLY_MODE = 0 then
+    strlen DEF_DEV_LOG_SUBDIR
+    if result > 0 then
+        sprintf2 DEV_LOG_DIR '%s\%s' LOG_DIR DEF_DEV_LOG_SUBDIR
+        sprintf2 MKDIR_DEV_CMD 'cmd /c mkdir "%s"' DEV_LOG_DIR
+        exec MKDIR_DEV_CMD
+        mpause 200
+    else
+        DEV_LOG_DIR = LOG_DIR
+    endif
 else
     DEV_LOG_DIR = LOG_DIR
 endif

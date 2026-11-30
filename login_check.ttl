@@ -1,0 +1,14 @@
+; ==============================================================================
+; ログイン可否確認専用マクロ [Tera Term 5.x (5.4.1対応)]
+; ==============================================================================
+; device.csv / credentials.csv を使って「今わかっているパスワードでログインできるか」
+; だけを確認します。
+;   - 特権昇格 (enable / administrator)・ページング解除・コマンド実行はスキップします
+;   - 機器個別ログ (logs\devices\*.log) は作成しません
+;   - 確認結果は通常通り logs\summary_*.csv / resolved_accounts_*.csv / attempts_*.csv に保存されます
+; ==============================================================================
+
+LOGIN_ONLY_MODE = 1
+getdir LC_BASE_DIR
+sprintf2 LC_RUNNER '%s\runner.ttl' LC_BASE_DIR
+include LC_RUNNER
