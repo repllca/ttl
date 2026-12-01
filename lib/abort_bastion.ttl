@@ -3,20 +3,20 @@
 ; ==============================================================================
 
 if IS_TELNET = 0 then
-    ; SSH: Linux pam_faildelay (約2秒) を考慮し自然終了を待ってから Ctrl+C で安全中断
-    timeout = 3
+    ; SSH: 自然終了を待ってから Ctrl+C で安全中断
+    timeout = 2
     wait '__BASTION_RETURN__'
     if result = 1 then
-        mpause 100
+        mpause 80
         flushrecv
         exit
     endif
     send #3
-    mpause 300
+    mpause 150
     timeout = 2
     wait '__BASTION_RETURN__'
     if result = 1 then
-        mpause 150
+        mpause 100
         flushrecv
         exit
     endif
@@ -24,28 +24,28 @@ else
     ; Telnet: Ctrl+] -> 'telnet>' -> quit、出なければ Ctrl+C
     flushrecv
     send #29
-    timeout = 2
+    timeout = 1
     wait 'telnet>' '__BASTION_RETURN__'
     if result = 1 then
         sendln 'quit'
-        timeout = 3
+        timeout = 2
         wait '__BASTION_RETURN__'
         if result = 1 then
-            mpause 200
+            mpause 100
             flushrecv
             exit
         endif
     elseif result = 2 then
-        mpause 200
+        mpause 100
         flushrecv
         exit
     endif
     send #3
-    mpause 300
+    mpause 150
     timeout = 2
     wait '__BASTION_RETURN__'
     if result = 1 then
-        mpause 200
+        mpause 100
         flushrecv
         exit
     endif
@@ -59,8 +59,8 @@ if result <> 2 then
 endif
 flushrecv
 sendln 'echo "__BAS""TION_SYNC__"'
-timeout = 3
+timeout = 2
 wait '__BASTION_SYNC__'
-mpause 200
+mpause 100
 flushrecv
 exit

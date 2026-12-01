@@ -15,7 +15,7 @@ BASTION_PORT   = '22'
 BASTION_USER   = 'bastion_user'
 BASTION_PROMPT = '$'
 
-SSH_EXTRA_OPTS = '-o ConnectTimeout=5'
+SSH_EXTRA_OPTS = '-o ConnectTimeout=3'
 DEF_CSV_NAME   = 'device.csv'
 DEF_CRED_NAME  = 'credentials.csv'
 DEF_LOG_NAME   = 'logs'
@@ -30,10 +30,17 @@ endif
 SILENT_MODE              = 0        ; 1: 完了/エラーダイアログを非表示(CI・無人バッチ実行用)
 FALLBACK_TO_CRED_FILE    = 0        ; 1: device.csv固有PW失敗時にcredentials.csvも試行
 FALLBACK_TO_BASTION_CRED = 0        ; 0: 空欄時に踏み台ユーザーを自動流用しない(推奨)
-LOGIN_TIMEOUT       = 12            ; ログイン待機最大秒数
+LOGIN_TIMEOUT       = 8             ; ログイン待機最大秒数
 CMD_TIMEOUT         = 30            ; コマンド応答待機最大秒数
 AUTH_RETRY_INTERVAL = 1             ; 認証失敗後の再試行間隔(秒)
 DEVICE_INTERVAL     = 1             ; 機器間の待機間隔(秒)
+
+; ログイン確認専用モード (LOGIN_ONLY_MODE = 1) は高速プロファイルを自動適用
+if LOGIN_ONLY_MODE = 1 then
+    LOGIN_TIMEOUT       = 5
+    AUTH_RETRY_INTERVAL = 0
+    DEVICE_INTERVAL     = 0
+endif
 
 ; 共通定数 & ライブラリパス定義
 getdir BASE_DIR

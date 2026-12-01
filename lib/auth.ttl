@@ -4,9 +4,15 @@
 ;         DEV_USER, DEV_PASS, DEV_ENPASS, DEV_PROTO, DEV_DETAIL, BASTION_LOST
 ; ==============================================================================
 
-CRED_FROM_FILE = 0
-CRED_RAW_MATCH = ''
-CRED_DATA_IDX  = 0
+CRED_FROM_FILE   = 0
+CRED_RAW_MATCH   = ''
+CRED_DATA_IDX    = 0
+SSH_AUTH_REACHED = 0
+if LOGIN_ONLY_MODE = 1 then
+    RETRY_TIMEOUT = 2
+else
+    RETRY_TIMEOUT = 3
+endif
 
 HAS_DEV_CRED = 0
 strlen DEV_USER
@@ -240,7 +246,7 @@ if AUTH_ATTEMPT > 1 && SKIP_RETRY_WAIT = 0 then
     if AUTH_RETRY_INTERVAL > 0 then
         pause AUTH_RETRY_INTERVAL
     else
-        mpause 200
+        mpause 100
     endif
 endif
 SKIP_RETRY_WAIT = 0
@@ -302,10 +308,10 @@ STAGE1_USER_SENT = 0
 timeout = LOGIN_TIMEOUT
 if IS_TELNET = 1 goto login_stage1_telnet
 
-wait '__BASTION_RETURN__' 'yes/no' 'assword:' 'PASSWORD:' 'Passcode:' 'passphrase' 'no matching' 'no mutual' 'Connection refused' 'パスワード'
+wait '__BASTION_RETURN__' 'yes/no' 'assword:' 'ASSWORD:' 'Passcode:' 'passphrase' 'no matching' 'no mutual' 'refused' 'パスワード'
 S1 = result
 if S1 = 1 then
-    mpause 200
+    mpause 150
     flushrecv
     if PROTO_DUAL_PHASE = 1 then
         SKIP_RETRY_WAIT = 1
@@ -313,9 +319,12 @@ if S1 = 1 then
     LAST_FAIL_DETAIL = 'SSH Closed Before Password Prompt'
     goto check_next_credential
 elseif S1 = 2 then
+    mpause 100
     sendln 'yes'
     goto login_stage1_loop
 elseif S1 = 3 || S1 = 4 || S1 = 5 || S1 = 10 then
+    SSH_AUTH_REACHED = 1
+    mpause 120
     sendln ACTIVE_PASS
     goto login_stage2_wait
 elseif S1 = 6 then
@@ -351,35 +360,67 @@ elseif S1 = 9 then
     SSH_PORT_DEAD = 1
     goto on_port_refused
 endif
+
+; SSH 第1段階タイムアウト時: Enter 送信でユーザー名要求 / パスワード要求 / 既ログインプロンプトを再確認
+sendln ''
+timeout = RETRY_TIMEOUT
+wait '__BASTION_RETURN__' 'assword:' 'ogin:' 'name:' 'Name:' '>' '#' '$' ']' '%'
+if result = 1 then
+    mpause 150
+    flushrecv
+    if PROTO_DUAL_PHASE = 1 then
+        SKIP_RETRY_WAIT = 1
+    endif
+    LAST_FAIL_DETAIL = 'SSH Closed Before Password Prompt'
+    goto check_next_credential
+elseif result = 2 then
+    SSH_AUTH_REACHED = 1
+    mpause 120
+    sendln ACTIVE_PASS
+    goto login_stage2_wait
+elseif result >= 3 && result <= 5 then
+    if STAGE1_USER_SENT = 0 then
+        STAGE1_USER_SENT = 1
+        mpause 120
+        sendln ACTIVE_USER
+        goto login_stage1_loop
+    endif
+elseif result >= 6 && result <= 10 then
+    RES_P = result + 1
+    call auth_set_success
+    exit
+endif
 include LIB_ABORT
 if BASTION_LOST = 1 exit
 LAST_FAIL_DETAIL = 'SSH Login Timeout (No Password Prompt)'
 goto check_next_credential
 
 :login_stage1_telnet
-wait '__BASTION_RETURN__' 'login:' 'Login:' 'Username:' 'User:' 'assword:' 'PASSWORD:' 'Connection refused' 'refused' 'パスワード'
+wait '__BASTION_RETURN__' 'ogin:' 'name:' 'Name:' 'ser:' 'assword:' 'ASSWORD:' 'refused' 'パスワード' 'Passcode:'
 S1 = result
 if S1 = 1 then
-    mpause 200
+    mpause 150
     flushrecv
     LAST_FAIL_DETAIL = 'Telnet Not Accepted / Closed by Host'
     goto on_telnet_dead
 elseif S1 >= 2 && S1 <= 5 then
     STAGE1_USER_SENT = STAGE1_USER_SENT + 1
     if STAGE1_USER_SENT >= 2 then
-        mpause 200
+        mpause 150
         flushrecv
         include LIB_ABORT
         if BASTION_LOST = 1 exit
         LAST_FAIL_DETAIL = 'Auth Failed (Username Rejected)'
         goto check_next_credential
     endif
+    mpause 120
     sendln ACTIVE_USER
     goto login_stage1_loop
-elseif S1 = 6 || S1 = 7 || S1 = 10 then
+elseif S1 = 6 || S1 = 7 || S1 = 9 || S1 = 10 then
+    mpause 120
     sendln ACTIVE_PASS
     goto login_stage2_wait
-elseif S1 = 8 || S1 = 9 then
+elseif S1 = 8 then
     call wait_bastion_or_abort
     if BASTION_LOST = 1 exit
     TELNET_PORT_DEAD = 1
@@ -387,8 +428,8 @@ elseif S1 = 8 || S1 = 9 then
 endif
 
 sendln ''
-timeout = 5
-wait '__BASTION_RETURN__' 'assword:' 'login:' 'Login:' 'Username:' 'invalid' '>' '#' '$' ']'
+timeout = RETRY_TIMEOUT
+wait '__BASTION_RETURN__' 'assword:' 'ogin:' 'name:' 'Name:' 'invalid' '>' '#' '$' ']'
 if result = 1 then
     if STAGE1_USER_SENT = 0 then
         LAST_FAIL_DETAIL = 'Telnet Not Accepted / Closed'
@@ -397,11 +438,13 @@ if result = 1 then
     LAST_FAIL_DETAIL = 'Connection Timed Out / Closed'
     goto check_next_credential
 elseif result = 2 then
+    mpause 120
     sendln ACTIVE_PASS
     goto login_stage2_wait
 elseif result >= 3 && result <= 5 then
     if STAGE1_USER_SENT = 0 then
         STAGE1_USER_SENT = 1
+        mpause 120
         sendln ACTIVE_USER
         goto login_stage1_loop
     endif
@@ -454,20 +497,48 @@ goto check_next_credential
 S2_RETRY = 0
 timeout = LOGIN_TIMEOUT
 :login_stage2_exec
+if S2_RETRY = 1 then
+    ; Enter 再確認時は '%' プロンプトも含めて広めに救済
+    wait '__BASTION_RETURN__' 'assword:' 'denied' 'fail' 'incorrect' '>' '#' '$' ']' '%'
+    S2 = result
+    if S2 = 1 then
+        mpause 150
+        flushrecv
+        LAST_FAIL_DETAIL = 'Auth Rejected / Closed by Host'
+        goto check_next_credential
+    elseif S2 >= 2 && S2 <= 5 then
+        if IS_TELNET = 1 then
+            mpause 200
+            flushrecv
+        endif
+        include LIB_ABORT
+        if BASTION_LOST = 1 exit
+        LAST_FAIL_DETAIL = 'Auth Failed (Wrong Password)'
+        goto check_next_credential
+    elseif S2 >= 6 && S2 <= 10 then
+        RES_P = S2 + 1
+        call auth_set_success
+        exit
+    endif
+    include LIB_ABORT
+    if BASTION_LOST = 1 exit
+    LAST_FAIL_DETAIL = 'Post-Auth Timeout'
+    goto check_next_credential
+endif
 if IS_TELNET = 1 then
-    wait '__BASTION_RETURN__' 'assword:' 'Login invalid' 'Authentication fail' 'incorrect' 'Username:' '>' '#' '$' ']'
+    wait '__BASTION_RETURN__' 'assword:' 'Login invalid' 'Authentication fail' 'incorrect' 'name:' '>' '#' '$' ']'
 else
     wait '__BASTION_RETURN__' 'assword:' 'Permission denied' 'Authentication fail' 'Access denied' 'incorrect' '>' '#' '$' ']'
 endif
 S2 = result
 if S2 = 1 then
-    mpause 200
+    mpause 150
     flushrecv
     LAST_FAIL_DETAIL = 'Auth Rejected / Closed by Host'
     goto check_next_credential
 elseif S2 >= 2 && S2 <= 6 then
     if IS_TELNET = 1 then
-        mpause 300
+        mpause 200
         flushrecv
     endif
     include LIB_ABORT
@@ -478,16 +549,12 @@ elseif S2 >= 7 && S2 <= 10 then
     RES_P = S2
     call auth_set_success
     exit
-elseif S2_RETRY = 0 then
+else
     S2_RETRY = 1
     sendln ''
-    timeout = 5
+    timeout = RETRY_TIMEOUT
     goto login_stage2_exec
 endif
-include LIB_ABORT
-if BASTION_LOST = 1 exit
-LAST_FAIL_DETAIL = 'Post-Auth Timeout'
-goto check_next_credential
 
 ; --- 認証失敗時の次候補遷移 ---
 :check_next_credential
@@ -498,7 +565,7 @@ ATT_USER  = ACTIVE_USER
 sprintf2 ATT_RES 'FAIL (%s)' LAST_FAIL_DETAIL
 call auth_log_attempt
 
-if PROTO_DUAL_PHASE = 1 then
+if PROTO_DUAL_PHASE = 1 && SSH_AUTH_REACHED = 0 then
     PROTO_DUAL_PHASE = 2
     if TELNET_PORT_DEAD = 0 then
         DEV_PROTO = 'telnet'
@@ -539,6 +606,8 @@ exit
         INIT_PROMPT_IDX = 2
     elseif RES_P = 9 then
         INIT_PROMPT_IDX = 3
+    elseif RES_P = 11 then
+        INIT_PROMPT_IDX = 4
     else
         INIT_PROMPT_IDX = 5
     endif
