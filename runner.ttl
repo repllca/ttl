@@ -29,7 +29,11 @@ if result = 0 then
 endif
 ifdefined STRICT_DIRECT_CHECK
 if result = 0 then
-    STRICT_DIRECT_CHECK  = 0        ; 1: device.csvにssh/telnetかつ有効なユーザー名・PWがある行のみ試行し他はSKIP記録
+    STRICT_DIRECT_CHECK  = 0        ; 1: device.csvの直接認証情報のみ検証し、非SSH/Telnetや不明行はSKIP記録
+endif
+ifdefined PRE_CHECK_PING
+if result = 0 then
+    PRE_CHECK_PING       = 0        ; 1: 各機器の接続前にPing疎通を確認し、不通なら即NG記録
 endif
 SILENT_MODE              = 0        ; 1: 完了/エラーダイアログを非表示(CI・無人バッチ実行用)
 FALLBACK_TO_CRED_FILE    = 0        ; 1: device.csv固有PW失敗時にcredentials.csvも試行
@@ -235,37 +239,72 @@ ACTIVE_ENPASS    = ''
 
 ; --- 3b. 直接ログイン確認モード (STRICT_DIRECT_CHECK = 1) のスキップ判定 ---
 if STRICT_DIRECT_CHECK = 1 then
-    ; 1) プロトコル列が ssh / telnet を含まない (http / 日本語 / 空欄など) なら即スキップ
-    if NP_SSH = 0 && NP_TEL = 0 then
+    ; 1) プロトコル列に何か書かれていて ssh / telnet を含まない (http / 日本語など) なら即スキップ
+    ;    ※プロトコル列が空欄の場合は、パスワード等があれば SSH/Telnet 両方を試すため続行
+    strlen RAW_DEV_PROTO
+    if result > 0 && NP_SSH = 0 && NP_TEL = 0 then
         DEV_STATUS    = 'SKIP'
         PROMPT_SYMBOL = '-'
-        strlen RAW_DEV_PROTO
-        if result = 0 then
-            DEV_PROTO  = '-'
-            DEV_DETAIL = 'Skipped (Protocol Empty)'
-        else
-            DEV_PROTO = RAW_DEV_PROTO
-            sprintf2 DEV_DETAIL 'Skipped (Non SSH/Telnet: %s)' RAW_DEV_PROTO
-        endif
+        DEV_PROTO     = RAW_DEV_PROTO
+        sprintf2 DEV_DETAIL 'Skipped (Non SSH/Telnet: %s)' RAW_DEV_PROTO
         goto record_device_result
     endif
-    ; 2) ユーザー名・パスワードが空欄または「不明」「?」「-」等なら即スキップ
+
+    ; 2) ユーザー名・パスワードの有効性チェック
     CHK_CRED_VAL = DEV_USER
     call check_cred_missing
     U_MISS = CRED_IS_MISSING
     CHK_CRED_VAL = DEV_PASS
     call check_cred_missing
     P_MISS = CRED_IS_MISSING
-    if U_MISS = 1 || P_MISS = 1 then
+
+    ; パスワードなし/不明は SSH・Telnet どちらも不可のためスキップ
+    if P_MISS = 1 then
         DEV_STATUS    = 'SKIP'
         PROMPT_SYMBOL = '-'
-        if U_MISS = 1 && P_MISS = 1 then
+        if U_MISS = 1 then
             DEV_DETAIL = 'Skipped (No/Unknown User & Password)'
-        elseif U_MISS = 1 then
-            DEV_DETAIL = 'Skipped (No/Unknown User)'
         else
             DEV_DETAIL = 'Skipped (No/Unknown Password)'
         endif
+        goto record_device_result
+    endif
+
+    ; ユーザー名なし/不明の扱い:
+    ;   - SSH のみ指定 → ユーザー名必須のためスキップ
+    ;   - Telnet 指定 または プロトコル空欄/両方 → ユーザー名なし Telnet (PWのみ認証) として実行
+    if U_MISS = 1 then
+        if NP_SSH = 1 && NP_TEL = 0 then
+            DEV_STATUS    = 'SKIP'
+            PROMPT_SYMBOL = '-'
+            DEV_DETAIL    = 'Skipped (No/Unknown User for SSH)'
+            goto record_device_result
+        endif
+        DEV_USER       = ''
+        ORIG_DEV_PROTO = 'telnet'
+        HAS_ORIG_PROTO = 1
+        DEV_PROTO      = 'telnet'
+    endif
+endif
+
+; --- 3c. 事前 Ping 疎通確認 (PRE_CHECK_PING = 1) ---
+if PRE_CHECK_PING = 1 then
+    flushrecv
+    sprintf2 P_CMD 'P=NG; ping -c 1 -W 1 %s >/dev/null 2>&1 && P=OK; echo "__PIN""G__:$P"' DEV_IP
+    sendln P_CMD
+    timeout = 4
+    waitln '__PING__:'
+    PING_OK = 0
+    if result = 1 then
+        strscan inputstr '__PING__:OK'
+        if result > 0 then
+            PING_OK = 1
+        endif
+    endif
+    if PING_OK = 0 then
+        DEV_STATUS    = 'NG'
+        PROMPT_SYMBOL = '-'
+        DEV_DETAIL    = 'Ping Failed (Unreachable)'
         goto record_device_result
     endif
 endif
@@ -290,6 +329,10 @@ IS_SKIPPED = 0
 strcompare DEV_STATUS 'OK'
 if result = 0 then
     OK_COUNT = OK_COUNT + 1
+    strlen DEV_USER
+    if result = 0 then
+        DEV_USER = '-'
+    endif
     fileopen f_res RESOLVED_FILE 1
     if f_res <> -1 then
         sprintf2 RES_LINE '%s,%s,%s,%s,%s,%s' DEV_NAME DEV_IP DEV_PATTERN DEV_USER DEV_PROTO DEV_STATUS

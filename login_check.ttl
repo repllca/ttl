@@ -3,14 +3,17 @@
 ; ==============================================================================
 ; device.csv に記載されている現在のユーザー名・パスワードで SSH / Telnet に
 ; ログインできるかどうかだけを高速確認します。
-;   - プロトコル列が ssh / telnet 以外 (http / 日本語 / 空欄など) の行は接続せず SKIP 記録
-;   - ユーザー名・パスワードが空欄または「不明」「?」「-」等の行も接続せず SKIP 記録
-;   - 特権昇格 (enable / administrator)・ページング解除・コマンド実行・機器ログ保存はスキップ
+;   - 実行前に毎回 Ping 疎通を確認し、Ping NG なら接続せず即 NG (Ping Failed) 記録
+;   - プロトコル列が http / 日本語など ssh・telnet 以外の行は接続せず SKIP 記録
+;   - プロトコル列が空欄でもパスワード等がある行は SSH → Telnet の両方を試行
+;   - Telnet はユーザー名なし(パスワードのみ認証)でも試行します
+;   - ユーザー名・パスワードが空欄または「不明」「?」「-」等で試行不可の行は SKIP 記録
 ;   - 確認結果は logs\summary_*.csv / resolved_accounts_*.csv / attempts_*.csv に保存されます
 ; ==============================================================================
 
 LOGIN_ONLY_MODE     = 1
 STRICT_DIRECT_CHECK = 1
+PRE_CHECK_PING      = 1
 getdir LC_BASE_DIR
 sprintf2 LC_RUNNER '%s\runner.ttl' LC_BASE_DIR
 include LC_RUNNER

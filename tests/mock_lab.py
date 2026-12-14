@@ -110,6 +110,13 @@ class MockSession:
             if 'echo "__BAS""TION_RETURN__"' in cmd and not cmd.startswith(("ssh ", "telnet ")):
                 return "__BASTION_RETURN__\r\n[bastion_user@bastion ~]$ "
 
+            if 'echo "__PIN""G__:' in cmd:
+                import re as _re
+                m_ip = _re.search(r"ping -c 1 -W \d+ (\S+)", cmd)
+                ip = m_ip.group(1) if m_ip else ""
+                p = "NG" if ip == "192.168.10.254" else "OK"
+                return f"__PING__:{p}\r\n[bastion_user@bastion ~]$ "
+
             if 'echo "__PRO""TO_INIT_OK__"' in cmd:
                 return "__PROTO_INIT_OK__\r\n[bastion_user@bastion ~]$ "
 
@@ -341,6 +348,17 @@ class MockSession:
         return ""
 
     def _start_device_session(self, ip, user, proto, num_pw_prompts=3, has_legacy_kex=False):
+        # Simulated password-only Telnet device (no Username prompt, straight to Password:)
+        if ip == "192.168.10.248" and proto == "telnet":
+            self.state = "DEVICE"
+            self.device_state = {
+                "ip": ip, "type": "cisco", "hostname": "SW-PW-ONLY",
+                "user": "admin", "proto": "telnet", "state": "LOGIN_PASS",
+                "priv": False, "paging": False, "paging_disabled": False,
+                "auth_fails": 0, "num_pw_prompts": 3,
+            }
+            return f"Trying {ip}...\r\nConnected to {ip}.\r\nUser Access Verification\r\nPassword: "
+
         # Simulated unreachable IP (both SSH and Telnet refused)
         if ip == "192.168.10.254":
             self.state = "BASTION"
