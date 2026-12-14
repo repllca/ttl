@@ -1,14 +1,16 @@
 ; ==============================================================================
 ; ログイン可否確認専用マクロ [Tera Term 5.x (5.4.1対応)]
 ; ==============================================================================
-; device.csv / credentials.csv を使って「今わかっているパスワードでログインできるか」
-; だけを確認します。
-;   - 特権昇格 (enable / administrator)・ページング解除・コマンド実行はスキップします
-;   - 機器個別ログ (logs\devices\*.log) は作成しません
-;   - 確認結果は通常通り logs\summary_*.csv / resolved_accounts_*.csv / attempts_*.csv に保存されます
+; device.csv に記載されている現在のユーザー名・パスワードで SSH / Telnet に
+; ログインできるかどうかだけを高速確認します。
+;   - プロトコル列が ssh / telnet 以外 (http / 日本語 / 空欄など) の行は接続せず SKIP 記録
+;   - ユーザー名・パスワードが空欄または「不明」「?」「-」等の行も接続せず SKIP 記録
+;   - 特権昇格 (enable / administrator)・ページング解除・コマンド実行・機器ログ保存はスキップ
+;   - 確認結果は logs\summary_*.csv / resolved_accounts_*.csv / attempts_*.csv に保存されます
 ; ==============================================================================
 
-LOGIN_ONLY_MODE = 1
+LOGIN_ONLY_MODE     = 1
+STRICT_DIRECT_CHECK = 1
 getdir LC_BASE_DIR
 sprintf2 LC_RUNNER '%s\runner.ttl' LC_BASE_DIR
 include LC_RUNNER

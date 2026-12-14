@@ -27,6 +27,10 @@ ifdefined LOGIN_ONLY_MODE
 if result = 0 then
     LOGIN_ONLY_MODE      = 0        ; 1: ログイン可否の確認のみ実施(コマンド実行・機器ログ保存をスキップ)
 endif
+ifdefined STRICT_DIRECT_CHECK
+if result = 0 then
+    STRICT_DIRECT_CHECK  = 0        ; 1: device.csvにssh/telnetかつ有効なユーザー名・PWがある行のみ試行し他はSKIP記録
+endif
 SILENT_MODE              = 0        ; 1: 完了/エラーダイアログを非表示(CI・無人バッチ実行用)
 FALLBACK_TO_CRED_FILE    = 0        ; 1: device.csv固有PW失敗時にcredentials.csvも試行
 FALLBACK_TO_BASTION_CRED = 0        ; 0: 空欄時に踏み台ユーザーを自動流用しない(推奨)
@@ -55,6 +59,7 @@ BAD_STARTS = '%!^'
 HDR_DEV    = '|ホスト名|ホスト|機器名|hostname|host|'
 HDR_CRED   = '|ユーザー名|ユーザ名|username|user|'
 HDR_PAT    = '|パターン名|パターン|pattern|name|'
+UNKNOWN_CREDS = '|?|？|-|--|---|不明|わからない|未確認|なし|無し|無|none|n/a|na|unknown|null|tbd|未設定|確認中|'
 
 sprintf2 LIB_INIT  '%s\lib\init.ttl'          BASE_DIR
 sprintf2 LIB_AUTH  '%s\lib\auth.ttl'          BASE_DIR
@@ -68,6 +73,7 @@ include LIB_INIT
 TOTAL_COUNT = 0
 OK_COUNT    = 0
 NG_COUNT    = 0
+SKIP_COUNT  = 0
 DEV_NAME    = '(起動中)'
 DEV_IP      = '-'
 DEV_PROTO   = '-'
@@ -172,6 +178,7 @@ if result = 0 then
 endif
 
 ; プロトコル・コマンドファイル解決
+RAW_DEV_PROTO = DEV_PROTO
 NORM_PROTO = DEV_PROTO
 call normalize_proto
 ORIG_DEV_PROTO = NORM_PROTO
@@ -226,6 +233,43 @@ ACTIVE_USER      = ''
 ACTIVE_PASS      = ''
 ACTIVE_ENPASS    = ''
 
+; --- 3b. 直接ログイン確認モード (STRICT_DIRECT_CHECK = 1) のスキップ判定 ---
+if STRICT_DIRECT_CHECK = 1 then
+    ; 1) プロトコル列が ssh / telnet を含まない (http / 日本語 / 空欄など) なら即スキップ
+    if NP_SSH = 0 && NP_TEL = 0 then
+        DEV_STATUS    = 'SKIP'
+        PROMPT_SYMBOL = '-'
+        strlen RAW_DEV_PROTO
+        if result = 0 then
+            DEV_PROTO  = '-'
+            DEV_DETAIL = 'Skipped (Protocol Empty)'
+        else
+            DEV_PROTO = RAW_DEV_PROTO
+            sprintf2 DEV_DETAIL 'Skipped (Non SSH/Telnet: %s)' RAW_DEV_PROTO
+        endif
+        goto record_device_result
+    endif
+    ; 2) ユーザー名・パスワードが空欄または「不明」「?」「-」等なら即スキップ
+    CHK_CRED_VAL = DEV_USER
+    call check_cred_missing
+    U_MISS = CRED_IS_MISSING
+    CHK_CRED_VAL = DEV_PASS
+    call check_cred_missing
+    P_MISS = CRED_IS_MISSING
+    if U_MISS = 1 || P_MISS = 1 then
+        DEV_STATUS    = 'SKIP'
+        PROMPT_SYMBOL = '-'
+        if U_MISS = 1 && P_MISS = 1 then
+            DEV_DETAIL = 'Skipped (No/Unknown User & Password)'
+        elseif U_MISS = 1 then
+            DEV_DETAIL = 'Skipped (No/Unknown User)'
+        else
+            DEV_DETAIL = 'Skipped (No/Unknown Password)'
+        endif
+        goto record_device_result
+    endif
+endif
+
 ; --- 4. 認証・ログイン実行 (lib\auth.ttl) ---
 include LIB_AUTH
 if BASTION_LOST = 1 goto bastion_disconnected
@@ -237,10 +281,12 @@ if LOGIN_SUCCESS = 1 then
 endif
 
 ; --- 6. 結果サマリ記録 ---
+:record_device_result
 if F_CRED_OPEN = 1 then
     fileclose f_cred
     F_CRED_OPEN = 0
 endif
+IS_SKIPPED = 0
 strcompare DEV_STATUS 'OK'
 if result = 0 then
     OK_COUNT = OK_COUNT + 1
@@ -251,7 +297,13 @@ if result = 0 then
         fileclose f_res
     endif
 else
-    NG_COUNT = NG_COUNT + 1
+    strcompare DEV_STATUS 'SKIP'
+    if result = 0 then
+        IS_SKIPPED  = 1
+        SKIP_COUNT  = SKIP_COUNT + 1
+    else
+        NG_COUNT = NG_COUNT + 1
+    endif
     DEV_USER    = '-'
     DEV_PATTERN = '-'
 endif
@@ -270,8 +322,11 @@ if f_att <> -1 then
     fileclose f_att
 endif
 
+if IS_SKIPPED = 1 goto read_csv_loop
 if DEVICE_INTERVAL > 0 then
     pause DEVICE_INTERVAL
+elseif LOGIN_ONLY_MODE = 1 then
+    mpause 50
 else
     mpause 300
 endif
@@ -300,7 +355,7 @@ if ALREADY_CONNECTED = 0 then
 endif
 if SILENT_MODE = 0 then
     if LOGIN_ONLY_MODE = 1 then
-        sprintf2 END_MSG '全機器のログイン確認が完了しました。%s対象: %d台 (OK: %d / NG: %d)%s結果CSV: %s' CRLF TOTAL_COUNT OK_COUNT NG_COUNT CRLF LOG_DIR
+        sprintf2 END_MSG '全機器のログイン確認が完了しました。%s対象: %d台 (OK: %d / NG: %d / SKIP: %d)%s結果CSV: %s' CRLF TOTAL_COUNT OK_COUNT NG_COUNT SKIP_COUNT CRLF LOG_DIR
     else
         sprintf2 END_MSG '全機器の処理が完了しました。%s対象: %d台 (OK: %d / NG: %d)%s保存先: %s' CRLF TOTAL_COUNT OK_COUNT NG_COUNT CRLF LOG_DIR
     endif
@@ -391,5 +446,20 @@ return
         NORM_PROTO = 'telnet'
     else
         NORM_PROTO = ''
+    endif
+return
+
+:check_cred_missing
+    CRED_IS_MISSING = 0
+    strlen CHK_CRED_VAL
+    if result = 0 then
+        CRED_IS_MISSING = 1
+        return
+    endif
+    tolower CHK_LOW CHK_CRED_VAL
+    sprintf2 CHK_KEY '|%s|' CHK_LOW
+    strscan UNKNOWN_CREDS CHK_KEY
+    if result > 0 then
+        CRED_IS_MISSING = 1
     endif
 return

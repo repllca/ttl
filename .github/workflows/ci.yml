@@ -191,8 +191,10 @@ jobs:
 
           @(
             "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile",
-            "LC-DIRECT,192.168.10.1,admin,Pass1234,EnablePass123,ssh,commands_cisco.txt",
-            "LC-CRED,192.168.10.252,,,,,commands_cisco.txt"
+            "LC-SSH-OK,192.168.10.1,admin,Pass1234,EnablePass123,ssh,commands_cisco.txt",
+            "LC-TEL-OK,192.168.10.252,admin,Pass1234,EnablePass123,telnet,commands_cisco.txt",
+            "LC-SKIP-HTTP,192.168.10.10,admin,Pass1234,,http,",
+            "LC-SKIP-UNK,192.168.10.11,admin,?,,ssh,"
           ) | Set-Content -Path $devCsv -Encoding UTF8
 
           $srvOut = Join-Path $ws "ci_lc_server_out.log"
@@ -226,7 +228,7 @@ jobs:
               $sumFile = Get-ChildItem -Path $logDir -Filter "summary_*.csv" -ErrorAction SilentlyContinue | Select-Object -First 1
               if ($sumFile) {
                 $sumLines = (Get-Content $sumFile.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("Timestamp") })
-                if ($sumLines.Count -ge 2) {
+                if ($sumLines.Count -ge 4) {
                   Start-Sleep -Seconds 2
                   $done = $true
                   break
@@ -262,8 +264,10 @@ jobs:
               txt = f.read()
           print('=== REAL TERA TERM LOGIN_CHECK SUMMARY ===\n' + txt)
           rows = {l.split(',')[1]: l.split(',') for l in txt.splitlines() if l.strip() and not l.startswith('Timestamp')}
-          assert rows['LC-DIRECT'][5] == 'OK' and 'Login OK' in rows['LC-DIRECT'][6] and rows['LC-DIRECT'][8] == 'Direct(device.csv)', rows
-          assert rows['LC-CRED'][5] == 'OK' and 'Login OK' in rows['LC-CRED'][6] and rows['LC-CRED'][8] == 'CiscoStd', rows
+          assert rows['LC-SSH-OK'][5] == 'OK' and 'Login OK' in rows['LC-SSH-OK'][6] and rows['LC-SSH-OK'][8] == 'Direct(device.csv)', rows
+          assert rows['LC-TEL-OK'][5] == 'OK' and 'Login OK' in rows['LC-TEL-OK'][6] and rows['LC-TEL-OK'][8] == 'Direct(device.csv)', rows
+          assert rows['LC-SKIP-HTTP'][5] == 'SKIP' and 'Non SSH/Telnet: http' in rows['LC-SKIP-HTTP'][6], rows
+          assert rows['LC-SKIP-UNK'][5] == 'SKIP' and 'No/Unknown Password' in rows['LC-SKIP-UNK'][6], rows
           dev_logs = glob.glob(os.path.join(log_dir, '**', '*.log'), recursive=True)
           assert dev_logs == [], f'Unexpected device logs in login_check mode: {dev_logs}'
           print('ALL REAL TERA TERM 5.4.1 LOGIN_CHECK ASSERTIONS PASSED!')

@@ -50,7 +50,7 @@ class TestModularTTLSyntax(unittest.TestCase):
             self.assertTrue(os.path.exists(path), f"Missing module: {path}")
         with open(MAIN_TTL, "r", encoding="utf-8") as f:
             main_lines = f.readlines()
-        self.assertLess(len(main_lines), 450, f"runner.ttl should stay < 450 lines, got {len(main_lines)}")
+        self.assertLess(len(main_lines), 500, f"runner.ttl should stay < 500 lines, got {len(main_lines)}")
 
     def test_all_modules_syntax_local_labels_and_waits(self):
         """Verify every module has file-local labels/gotos/calls, balanced if/endif, <=10 wait args, valid 5.x cmds."""
@@ -319,23 +319,23 @@ class TestModularTTLEndToEnd(unittest.TestCase):
 
     def test_login_check_mode_skips_commands_and_device_logs(self):
         """
-        Running login_check.ttl sets LOGIN_ONLY_MODE=1:
-        - Verifies login across devices and records summary/resolved/attempts CSVs with Pattern names
+        Running login_check.ttl sets LOGIN_ONLY_MODE=1 & STRICT_DIRECT_CHECK=1:
+        - Tests ONLY rows with ssh/telnet and valid username+password in device.csv
+        - Skips http, Japanese text, empty protocol, or missing/unknown user/password with clear reasons
         - Skips enable, paging disable, device log creation, and command execution
         """
         logs_dir = self._clean_logs()
-        with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_cred:
-            tf_cred.write(
-                "# Pattern,Username,Password,EnablePassword,Protocol\n"
-                "WrongPat,w1,WRONG_PASS,,\n"
-                "CiscoPat,admin,Pass1234,EnablePass123,ssh\n"
-            )
-            temp_cred = tf_cred.name
-
         with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_dev:
             tf_dev.write(
-                "CHK-OK,192.168.10.1,,,,ssh,commands_cisco.txt\n"
-                "CHK-NG,192.168.10.254,,,,ssh,commands_cisco.txt\n"
+                "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile\n"
+                "CHK-SSH-OK,192.168.10.1,admin,Pass1234,,ssh,commands_cisco.txt\n"
+                "CHK-TEL-OK,192.168.10.252,admin,Pass1234,,telnet,commands_cisco.txt\n"
+                "CHK-NG,192.168.10.254,admin,Pass1234,,ssh,commands_cisco.txt\n"
+                "CHK-HTTP,192.168.10.10,admin,Pass1234,,http,\n"
+                "CHK-JP,192.168.10.11,admin,Pass1234,,ブラウザ管理,\n"
+                "CHK-NOPROTO,192.168.10.12,admin,Pass1234,,,\n"
+                "CHK-UNK-PW,192.168.10.13,admin,不明,,ssh,\n"
+                "CHK-NO-CRED,192.168.10.14,?,,,telnet,\n"
             )
             temp_dev = tf_dev.name
 
@@ -344,7 +344,7 @@ class TestModularTTLEndToEnd(unittest.TestCase):
             engine = TTLEngine(
                 WORKSPACE_DIR,
                 session,
-                params=["login_check.ttl", "logs", "mock_pass", temp_dev, temp_cred],
+                params=["login_check.ttl", "logs", "mock_pass", temp_dev, ""],
             )
             engine.load_script(LOGIN_CHECK_TTL)
             engine.run(strict_402=False)
@@ -358,21 +358,27 @@ class TestModularTTLEndToEnd(unittest.TestCase):
 
             with open(summary_files[0], "r", encoding="utf-8") as f:
                 summary = f.read()
-            self.assertIn("CHK-OK,192.168.10.1,ssh,>,OK,Login OK (Candidate #2 matched),admin,CiscoPat", summary)
+            self.assertIn("CHK-SSH-OK,192.168.10.1,ssh,>,OK,Login OK,admin,Direct(device.csv)", summary)
+            self.assertIn("CHK-TEL-OK,192.168.10.252,telnet,>,OK,Login OK,admin,Direct(device.csv)", summary)
             self.assertIn("CHK-NG,192.168.10.254,ssh,?,NG", summary)
+            self.assertIn("CHK-HTTP,192.168.10.10,http,-,SKIP,Skipped (Non SSH/Telnet: http),-,-", summary)
+            self.assertIn("CHK-JP,192.168.10.11,ブラウザ管理,-,SKIP,Skipped (Non SSH/Telnet: ブラウザ管理),-,-", summary)
+            self.assertIn("CHK-NOPROTO,192.168.10.12,-,-,SKIP,Skipped (Protocol Empty),-,-", summary)
+            self.assertIn("CHK-UNK-PW,192.168.10.13,ssh,-,SKIP,Skipped (No/Unknown Password),-,-", summary)
+            self.assertIn("CHK-NO-CRED,192.168.10.14,telnet,-,SKIP,Skipped (No/Unknown User & Password),-,-", summary)
 
             with open(resolved_files[0], "r", encoding="utf-8") as f:
                 resolved = f.read()
-            self.assertIn("CHK-OK,192.168.10.1,CiscoPat,admin,ssh,OK", resolved)
+            self.assertIn("CHK-SSH-OK,192.168.10.1,Direct(device.csv),admin,ssh,OK", resolved)
+            self.assertIn("CHK-TEL-OK,192.168.10.252,Direct(device.csv),admin,telnet,OK", resolved)
 
             # No device individual logs should be created in login-only mode
             dev_logs = glob.glob(os.path.join(logs_dir, "**", "*.log"), recursive=True)
             self.assertEqual(dev_logs, [])
             self.assertFalse(os.path.exists(os.path.join(logs_dir, "devices")))
         finally:
-            for p in (temp_cred, temp_dev):
-                if os.path.exists(p):
-                    os.remove(p)
+            if os.path.exists(temp_dev):
+                os.remove(temp_dev)
 
     def test_reach_check_ttl_ping_ssh_telnet_survey(self):
         """Verify reach_check.ttl checks Ping, SSH(22), and Telnet(23) and writes reachability_*.csv."""
