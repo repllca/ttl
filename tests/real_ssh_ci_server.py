@@ -385,18 +385,21 @@ def handle_bastion_conn(client_sock, target_ssh_port, target_telnet_port):
                     finally:
                         tsock.close()
             elif 'echo "__REA""CH__:' in cmd_s:
-                m_ip = re.search(r"/dev/tcp/([^/]+)/22", cmd_s)
+                m_ip = re.search(r"ping -c 1 -W \d+ (\S+)", cmd_s)
                 ip = m_ip.group(1) if m_ip else ""
-                if ip == "192.168.10.254":
-                    p, s, t = "NG", "CLOSED", "CLOSED"
+                p = "NG" if ip == "192.168.10.254" else "OK"
+                if ":SKIP:SKIP:" in cmd_s:
+                    s, t = "SKIP", "SKIP"
+                elif ip == "192.168.10.254":
+                    s, t = "CLOSED", "CLOSED"
                 elif ip == "192.168.10.252":
-                    p, s, t = "OK", "CLOSED", "OPEN"
+                    s, t = "CLOSED", "OPEN"
                 elif ip == "192.168.10.251":
-                    p, s, t = "OK", "OPEN", "CLOSED"
+                    s, t = "OPEN", "CLOSED"
                 elif ip == "192.168.10.1":
-                    p, s, t = "OK", "OPEN", "OPEN"
+                    s, t = "OPEN", "OPEN"
                 else:
-                    p, s, t = "OK", "CLOSED", "CLOSED"
+                    s, t = "CLOSED", "CLOSED"
                 chan.sendall(f"\r\n__REACH__:{p}:{s}:{t}:__END__\r\n".encode())
             else:
                 chan.sendall(f"\r\nbash: {cmd_s}: command not found\r\n".encode())

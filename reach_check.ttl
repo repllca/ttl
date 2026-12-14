@@ -1,10 +1,9 @@
 ; ==============================================================================
-; 機器疎通・ポート有効性 一括調査マクロ [Tera Term 5.x (5.4.1対応)]
+; 機器疎通確認マクロ [Tera Term 5.x (5.4.1対応)]
 ; ==============================================================================
-; device.csv の全機器に対し、踏み台サーバから以下を一括調査します。
-;   1. Ping が通るか (OK / NG)
-;   2. SSH (TCP 22) が有効か (OPEN / CLOSED)
-;   3. Telnet (TCP 23) が有効か (OPEN / CLOSED)
+; device.csv の全機器に対し、踏み台サーバから Ping 疎通を一括調査します。
+;   - デフォルト (CHECK_PORTS = 0): Ping のみ確認（SSH/Telnet ポートには一切触りません）
+;   - CHECK_PORTS = 1 に変更時    : Ping + SSH(22) + Telnet(23) を確認
 ; 結果は logs\reachability_YYYYMMDD_HHMMSS.csv に出力されます。
 ; ==============================================================================
 
@@ -14,11 +13,13 @@ BASTION_PORT   = '22'
 BASTION_USER   = 'bastion_user'
 BASTION_PROMPT = '$'
 
-DEF_CSV_NAME   = 'device.csv'
-DEF_LOG_NAME   = 'logs'
-PING_TIMEOUT   = 1                  ; ping 1回あたりのタイムアウト(秒)
-PORT_TIMEOUT   = 2                  ; SSH(22) / Telnet(23) ポート確認タイムアウト(秒)
-SILENT_MODE    = 0                  ; 1: 完了/エラーダイアログを非表示(CI・無人実行用)
+DEF_CSV_NAME    = 'device.csv'
+DEF_LOG_NAME    = 'logs'
+CHECK_PORTS     = 0                 ; 0: Pingのみ確認(推奨・安全) / 1: SSH(22)・Telnet(23)ポートも確認
+PING_TIMEOUT    = 1                 ; ping 1回あたりのタイムアウト(秒)
+PORT_TIMEOUT    = 2                 ; CHECK_PORTS=1時のポート確認タイムアウト(秒)
+DEVICE_INTERVAL = 0                 ; 機器間の待機間隔(秒) (負荷・検知を抑えたい場合は 1 以上)
+SILENT_MODE     = 0                 ; 1: 完了/エラーダイアログを非表示(CI・無人実行用)
 
 ; 共通定数
 getdir BASE_DIR
@@ -209,23 +210,35 @@ endif
 if paramcnt < 3 then
     sprintf2 T_STR '[疎通確認 #%d] %s (%s)' TOTAL_COUNT DEV_NAME DEV_IP
     settitle T_STR
-    sprintf2 DLG_MSG '機器 #%d: %s (%s)%sPing / SSH(22) / Telnet(23) を確認中...' TOTAL_COUNT DEV_NAME DEV_IP CRLF
-    statusbox DLG_MSG '疎通・ポート確認中'
+    if CHECK_PORTS = 1 then
+        sprintf2 DLG_MSG '機器 #%d: %s (%s)%sPing / SSH(22) / Telnet(23) を確認中...' TOTAL_COUNT DEV_NAME DEV_IP CRLF
+        statusbox DLG_MSG '疎通・ポート確認中'
+    else
+        sprintf2 DLG_MSG '機器 #%d: %s (%s)%sPing 疎通を確認中...' TOTAL_COUNT DEV_NAME DEV_IP CRLF
+        statusbox DLG_MSG 'Ping 疎通確認中'
+    endif
 endif
 
 flushrecv
-send 'P=NG; S=CLOSED; T=CLOSED; '
-sprintf2 C_PING 'ping -c 1 -W %d %s >/dev/null 2>&1 && P=OK; ' PING_TIMEOUT DEV_IP
-send C_PING
-sprintf2 C_SSH 'timeout %d bash -c "</dev/tcp/%s/22" 2>/dev/null && S=OPEN; ' PORT_TIMEOUT DEV_IP
-send C_SSH
-sprintf2 C_TEL 'timeout %d bash -c "</dev/tcp/%s/23" 2>/dev/null && T=OPEN; ' PORT_TIMEOUT DEV_IP
-send C_TEL
-sendln 'echo "__REA""CH__:$P:$S:$T:__END__"'
-
-WAIT_SEC = PING_TIMEOUT + PORT_TIMEOUT
-WAIT_SEC = WAIT_SEC + PORT_TIMEOUT
-WAIT_SEC = WAIT_SEC + 5
+if CHECK_PORTS = 1 then
+    send 'P=NG; S=CLOSED; T=CLOSED; '
+    sprintf2 C_PING 'ping -c 1 -W %d %s >/dev/null 2>&1 && P=OK; ' PING_TIMEOUT DEV_IP
+    send C_PING
+    sprintf2 C_SSH 'timeout %d bash -c "</dev/tcp/%s/22" 2>/dev/null && S=OPEN; ' PORT_TIMEOUT DEV_IP
+    send C_SSH
+    sprintf2 C_TEL 'timeout %d bash -c "</dev/tcp/%s/23" 2>/dev/null && T=OPEN; ' PORT_TIMEOUT DEV_IP
+    send C_TEL
+    sendln 'echo "__REA""CH__:$P:$S:$T:__END__"'
+    WAIT_SEC = PING_TIMEOUT + PORT_TIMEOUT
+    WAIT_SEC = WAIT_SEC + PORT_TIMEOUT
+    WAIT_SEC = WAIT_SEC + 5
+else
+    send 'P=NG; '
+    sprintf2 C_PING 'ping -c 1 -W %d %s >/dev/null 2>&1 && P=OK; ' PING_TIMEOUT DEV_IP
+    send C_PING
+    sendln 'echo "__REA""CH__:$P:SKIP:SKIP:__END__"'
+    WAIT_SEC = PING_TIMEOUT + 5
+endif
 timeout = WAIT_SEC
 waitln '__REACH__:'
 if result = 1 then
@@ -262,7 +275,13 @@ if result = 1 then
         TEL_OPEN_CNT = TEL_OPEN_CNT + 1
     endif
 
-    if IS_SSH = 1 && IS_TEL = 1 then
+    if CHECK_PORTS = 0 then
+        if IS_PING = 1 then
+            R_SUMMARY = 'Ping OK'
+        else
+            R_SUMMARY = 'Ping NG'
+        endif
+    elseif IS_SSH = 1 && IS_TEL = 1 then
         R_SUMMARY = 'SSH & Telnet'
     elseif IS_SSH = 1 then
         R_SUMMARY = 'SSH Only'
@@ -278,8 +297,13 @@ else
     mpause 200
     flushrecv
     R_PING    = 'TIMEOUT'
-    R_SSH     = 'TIMEOUT'
-    R_TELNET  = 'TIMEOUT'
+    if CHECK_PORTS = 1 then
+        R_SSH    = 'TIMEOUT'
+        R_TELNET = 'TIMEOUT'
+    else
+        R_SSH    = 'SKIP'
+        R_TELNET = 'SKIP'
+    endif
     R_SUMMARY = 'Bastion Timeout'
 endif
 
@@ -291,7 +315,11 @@ if f_out <> -1 then
     fileclose f_out
 endif
 
-mpause 80
+if DEVICE_INTERVAL > 0 then
+    pause DEVICE_INTERVAL
+else
+    mpause 80
+endif
 goto read_csv_loop
 
 :end_csv_loop
@@ -312,7 +340,12 @@ if ALREADY_CONNECTED = 0 then
     endif
 endif
 if SILENT_MODE = 0 then
-    sprintf2 END_MSG '疎通確認が完了しました。%s対象: %d台 (Ping OK: %d / SSH可: %d / Telnet可: %d)%s結果CSV: %s' CRLF TOTAL_COUNT PING_OK_CNT SSH_OPEN_CNT TEL_OPEN_CNT CRLF RESULT_FILE
+    if CHECK_PORTS = 1 then
+        sprintf2 END_MSG '疎通確認が完了しました。%s対象: %d台 (Ping OK: %d / SSH可: %d / Telnet可: %d)%s結果CSV: %s' CRLF TOTAL_COUNT PING_OK_CNT SSH_OPEN_CNT TEL_OPEN_CNT CRLF RESULT_FILE
+    else
+        PING_NG_CNT = TOTAL_COUNT - PING_OK_CNT
+        sprintf2 END_MSG 'Ping 疎通確認が完了しました。%s対象: %d台 (Ping OK: %d / Ping NG: %d)%s結果CSV: %s' CRLF TOTAL_COUNT PING_OK_CNT PING_NG_CNT CRLF RESULT_FILE
+    endif
     messagebox END_MSG '完了'
 endif
 end

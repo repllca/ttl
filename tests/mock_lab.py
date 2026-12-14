@@ -113,20 +113,21 @@ class MockSession:
             # Reachability check one-liner (reach_check.ttl)
             if 'echo "__REA""CH__:' in cmd:
                 import re as _re
-                m_ip = _re.search(r"/dev/tcp/([^/]+)/22", cmd)
+                m_ip = _re.search(r"ping -c 1 -W \d+ (\S+)", cmd)
                 ip = m_ip.group(1) if m_ip else ""
-                if ip == "192.168.10.254":
-                    p, s, t = "NG", "CLOSED", "CLOSED"
+                p = "NG" if ip == "192.168.10.254" else "OK"
+                if ":SKIP:SKIP:" in cmd:
+                    s, t = "SKIP", "SKIP"
+                elif ip == "192.168.10.254":
+                    s, t = "CLOSED", "CLOSED"
                 elif ip == "192.168.10.252":
-                    p, s, t = "OK", "CLOSED", "OPEN"
+                    s, t = "CLOSED", "OPEN"
                 elif ip == "192.168.10.1":
-                    p, s, t = "OK", "OPEN", "CLOSED"
+                    s, t = "OPEN", "CLOSED"
                 elif ip == "192.168.10.2":
-                    p, s, t = "OK", "OPEN", "OPEN"
-                elif ip == "192.168.10.250":
-                    p, s, t = "OK", "CLOSED", "CLOSED"
+                    s, t = "OPEN", "OPEN"
                 else:
-                    p, s, t = "OK", "OPEN", "CLOSED"
+                    s, t = "CLOSED", "CLOSED"
                 return f"__REACH__:{p}:{s}:{t}:__END__\r\n[bastion_user@bastion ~]$ "
 
             # Strip chained '; echo "__BAS""TION_RETURN__"' if present

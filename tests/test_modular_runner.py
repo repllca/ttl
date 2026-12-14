@@ -401,11 +401,11 @@ class TestModularTTLEndToEnd(unittest.TestCase):
             with open(res_files[0], "r", encoding="utf-8") as f:
                 txt = f.read()
             self.assertIn("Timestamp,Device,IP,Ping,SSH(22),Telnet(23),Summary", txt)
-            self.assertIn("SSH-ONLY,192.168.10.1,OK,OPEN,CLOSED,SSH Only", txt)
-            self.assertIn("DUAL-NODE,192.168.10.2,OK,OPEN,OPEN,SSH & Telnet", txt)
-            self.assertIn("TELNET-ONLY,192.168.10.252,OK,CLOSED,OPEN,Telnet Only", txt)
-            self.assertIn("PING-ONLY,192.168.10.250,OK,CLOSED,CLOSED,Ping Only (No SSH/Telnet)", txt)
-            self.assertIn("DEAD-NODE,192.168.10.254,NG,CLOSED,CLOSED,Unreachable", txt)
+            self.assertIn("SSH-ONLY,192.168.10.1,OK,SKIP,SKIP,Ping OK", txt)
+            self.assertIn("DUAL-NODE,192.168.10.2,OK,SKIP,SKIP,Ping OK", txt)
+            self.assertIn("TELNET-ONLY,192.168.10.252,OK,SKIP,SKIP,Ping OK", txt)
+            self.assertIn("PING-ONLY,192.168.10.250,OK,SKIP,SKIP,Ping OK", txt)
+            self.assertIn("DEAD-NODE,192.168.10.254,NG,SKIP,SKIP,Ping NG", txt)
         finally:
             if os.path.exists(temp_dev):
                 os.remove(temp_dev)

@@ -346,10 +346,10 @@ jobs:
               txt = f.read()
           print('=== REAL TERA TERM REACHABILITY ===\n' + txt)
           rows = {l.split(',')[1]: l.split(',') for l in txt.splitlines() if l.strip() and not l.startswith('Timestamp')}
-          assert rows['RC-DUAL'][3:7] == ['OK', 'OPEN', 'OPEN', 'SSH & Telnet'], rows
-          assert rows['RC-SSH'][3:7] == ['OK', 'OPEN', 'CLOSED', 'SSH Only'], rows
-          assert rows['RC-TELNET'][3:7] == ['OK', 'CLOSED', 'OPEN', 'Telnet Only'], rows
-          assert rows['RC-DEAD'][3:7] == ['NG', 'CLOSED', 'CLOSED', 'Unreachable'], rows
+          assert rows['RC-DUAL'][3:7] == ['OK', 'SKIP', 'SKIP', 'Ping OK'], rows
+          assert rows['RC-SSH'][3:7] == ['OK', 'SKIP', 'SKIP', 'Ping OK'], rows
+          assert rows['RC-TELNET'][3:7] == ['OK', 'SKIP', 'SKIP', 'Ping OK'], rows
+          assert rows['RC-DEAD'][3:7] == ['NG', 'SKIP', 'SKIP', 'Ping NG'], rows
           print('ALL REAL TERA TERM 5.4.1 REACH_CHECK ASSERTIONS PASSED!')
           "@
 
