@@ -353,6 +353,90 @@ jobs:
           print('ALL REAL TERA TERM 5.4.1 REACH_CHECK ASSERTIONS PASSED!')
           "@
 
+      - name: Run Real Tera Term 5.4.1 proto_check.ttl E2E
+        shell: pwsh
+        run: |
+          $ws = (Get-Location).Path
+          $devCsv  = Join-Path $ws "ci_device_pc.csv"
+          $logDir  = Join-Path $ws "ci_logs_pc"
+
+          @(
+            "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile",
+            "PC-DUAL,192.168.10.1,,,,,",
+            "PC-LEGACY,192.168.10.249,,,,,",
+            "PC-TELNET,192.168.10.252,,,,,",
+            "PC-DEAD,192.168.10.254,,,,,"
+          ) | Set-Content -Path $devCsv -Encoding UTF8
+
+          $srvOut = Join-Path $ws "ci_pc_server_out.log"
+          $srvErr = Join-Path $ws "ci_pc_server_err.log"
+          $srv = Start-Process -FilePath "python" -ArgumentList "tests/real_ssh_ci_server.py" -RedirectStandardOutput $srvOut -RedirectStandardError $srvErr -PassThru -NoNewWindow
+          Start-Sleep -Seconds 2
+
+          try {
+            $pcTtl = Join-Path $ws "proto_check.ttl"
+            $macroArgs = @(
+              "/V",
+              "`"$pcTtl`"",
+              "`"$logDir`"",
+              "mock_pass",
+              "`"$devCsv`"",
+              "1",
+              "127.0.0.1",
+              "2222",
+              "bastion_user"
+            )
+            Write-Host "Launching real ttpmacro.exe (proto_check.ttl): $env:TTPMACRO_EXE $($macroArgs -join ' ')"
+            $proc = Start-Process -FilePath $env:TTPMACRO_EXE -ArgumentList $macroArgs -PassThru
+            $deadline = (Get-Date).AddSeconds(45)
+            $done = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                $done = $true
+                break
+              }
+              $resFile = Get-ChildItem -Path $logDir -Filter "proto_check_*.csv" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($resFile) {
+                $resLines = (Get-Content $resFile.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("Timestamp") })
+                if ($resLines.Count -ge 4) {
+                  Start-Sleep -Seconds 2
+                  $done = $true
+                  break
+                }
+              }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            }
+            if (-not $done) {
+              Write-Error "Real ttpmacro.exe proto_check.ttl did not complete within 45s!"
+              exit 1
+            }
+            Write-Host "Real Tera Term 5.4.1 proto_check.ttl completed cleanly!"
+          }
+          finally {
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+            Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+
+          python -c @"
+          import glob, os
+          log_dir = r'$logDir'
+          files = glob.glob(os.path.join(log_dir, 'proto_check_*.csv'))
+          assert files, f'No proto_check CSV found in {log_dir}'
+          with open(files[-1], 'r', encoding='utf-8') as f:
+              txt = f.read()
+          print('=== REAL TERA TERM PROTO_CHECK ===\n' + txt)
+          rows = {l.split(',')[1]: l.split(',') for l in txt.splitlines() if l.strip() and not l.startswith('Timestamp')}
+          assert rows['PC-DUAL'][3:6] == ['OPEN', 'OPEN', 'SSH & Telnet'], rows
+          assert rows['PC-LEGACY'][3:6] == ['OPEN(Legacy)', 'CLOSED', 'SSH Only (Legacy)'], rows
+          assert rows['PC-TELNET'][3:6] == ['CLOSED', 'OPEN', 'Telnet Only'], rows
+          assert rows['PC-DEAD'][3:6] == ['CLOSED', 'CLOSED', 'Neither'], rows
+          print('ALL REAL TERA TERM 5.4.1 PROTO_CHECK ASSERTIONS PASSED!')
+          "@
+
       - name: Upload Windows Logs Artifact
         if: always()
         uses: actions/upload-artifact@v4

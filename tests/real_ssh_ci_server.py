@@ -384,6 +384,23 @@ def handle_bastion_conn(client_sock, target_ssh_port, target_telnet_port):
                                     tsock.sendall(d)
                     finally:
                         tsock.close()
+            elif 'echo "__PRO""TO_INIT_OK__"' in cmd_s:
+                chan.sendall(b"\r\n__PROTO_INIT_OK__\r\n")
+            elif cmd_s.startswith("_chk_proto "):
+                ip = cmd_s.split()[1]
+                if ip == "192.168.10.254":
+                    s, t = "CLOSED", "CLOSED"
+                elif ip == "192.168.10.252":
+                    s, t = "CLOSED", "OPEN"
+                elif ip == "192.168.10.249":
+                    s, t = "OPEN(Legacy)", "CLOSED"
+                elif ip == "192.168.10.1":
+                    s, t = "OPEN", "OPEN"
+                else:
+                    s, t = "OPEN", "CLOSED"
+                chan.sendall(f"\r\n__PROTO__:{s}:{t}:__END__\r\n".encode())
+            elif cmd_s.startswith(("_chk_proto()", "local ", "so=", "to=", "case ", '*"', "esac", "echo ", "}")):
+                pass
             elif 'echo "__REA""CH__:' in cmd_s:
                 m_ip = re.search(r"ping -c 1 -W \d+ (\S+)", cmd_s)
                 ip = m_ip.group(1) if m_ip else ""

@@ -1,0 +1,391 @@
+; ==============================================================================
+; SSH / Telnet 有効性確認マクロ（正規コマンド方式）[Tera Term 5.x (5.4.1対応)]
+; ==============================================================================
+; device.csv の全機器に対し、ポートスキャン(/dev/tcp)ではなく踏み台の正規
+; ssh / telnet コマンドの応答(バナー・ハンドシェイク)で有効性を一括調査します。
+;   - SSH    : ssh -o BatchMode=yes でハンドシェイク応答を確認 (OPEN / OPEN(Legacy) / CLOSED)
+;   - Telnet : telnet コマンドでログイン画面応答を確認し即 quit (OPEN / CLOSED)
+; 結果は logs\proto_check_YYYYMMDD_HHMMSS.csv に出力されます。
+; ==============================================================================
+
+; --- 1. ユーザー設定 ---
+BASTION_HOST   = '192.168.1.1'
+BASTION_PORT   = '22'
+BASTION_USER   = 'bastion_user'
+BASTION_PROMPT = '$'
+
+DEF_CSV_NAME    = 'device.csv'
+DEF_LOG_NAME    = 'logs'
+SSH_CONN_TO     = 3                 ; ssh ConnectTimeout(秒)
+TELNET_TO       = 4                 ; telnet 応答待機タイムアウト(秒)
+DEVICE_INTERVAL = 1                 ; 機器間の待機間隔(秒) (連続検知を避けるためデフォルト1秒)
+SILENT_MODE     = 0                 ; 1: 完了/エラーダイアログを非表示(CI・無人実行用)
+
+; 共通定数
+getdir BASE_DIR
+CRLF = #13#10
+TRIM_WS = ' '
+strconcat TRIM_WS #9#13#10
+TRIM_FIELD = TRIM_WS
+strconcat TRIM_FIELD '"'
+CMT_CHARS = '#;'
+HDR_DEV   = '|ホスト名|ホスト|機器名|hostname|host|'
+
+sprintf2 CSV_FILE '%s\%s' BASE_DIR DEF_CSV_NAME
+sprintf2 LOG_DIR  '%s\%s' BASE_DIR DEF_LOG_NAME
+
+; --- 2. 起動パラメータ処理・踏み台接続確認 ---
+testlink
+ALREADY_CONNECTED = 0
+if result = 2 then
+    ALREADY_CONNECTED = 1
+endif
+
+BASTION_PASS = ''
+if paramcnt >= 2 then
+    LOG_DIR = param2
+    if paramcnt >= 3 then
+        BASTION_PASS = param3
+    endif
+    if paramcnt >= 4 then
+        CSV_FILE = param4
+    endif
+    if paramcnt >= 5 then
+        strcompare param5 '1'
+        if result = 0 then
+            SILENT_MODE = 1
+        endif
+    endif
+    if paramcnt >= 6 then
+        strlen param6
+        if result > 0 then
+            BASTION_HOST = param6
+        endif
+    endif
+    if paramcnt >= 7 then
+        strlen param7
+        if result > 0 then
+            BASTION_PORT = param7
+        endif
+    endif
+    if paramcnt >= 8 then
+        strlen param8
+        if result > 0 then
+            BASTION_USER = param8
+        endif
+    endif
+else
+    if ALREADY_CONNECTED = 0 then
+        inputbox '踏み台ホスト (IP/ホスト名)' '踏み台接続' BASTION_HOST
+        strlen inputstr
+        if result = 0 end
+        BASTION_HOST = inputstr
+        inputbox '踏み台ユーザー名' '踏み台接続' BASTION_USER
+        strlen inputstr
+        if result = 0 end
+        BASTION_USER = inputstr
+        passwordbox '踏み台サーバのSSHパスワードを入力' '踏み台パスワード'
+        BASTION_PASS = inputstr
+        strlen BASTION_PASS
+        if result = 0 end
+    endif
+endif
+
+; パス解決
+RESOLVE_VAL = CSV_FILE
+call pc_resolve_path
+CSV_FILE = RESOLVE_VAL
+
+RESOLVE_VAL = LOG_DIR
+call pc_resolve_path
+LOG_DIR = RESOLVE_VAL
+strlen LOG_DIR
+LD_LEN = result
+if LD_LEN > 1 then
+    strcopy LOG_DIR LD_LEN 1 LD_LAST
+    strcompare LD_LAST '\'
+    LD_IS_SL = result
+    strcompare LD_LAST '/'
+    if LD_IS_SL = 0 || result = 0 then
+        LD_CUT = LD_LEN - 1
+        strcopy LOG_DIR 1 LD_CUT LOG_DIR
+    endif
+endif
+
+; ログフォルダ作成 & 出力CSVヘッダ作成
+sprintf2 MKDIR_CMD 'cmd /c mkdir "%s"' LOG_DIR
+exec MKDIR_CMD
+mpause 400
+
+getdate RUN_TS '%Y%m%d_%H%M%S'
+sprintf2 RESULT_FILE '%s\proto_check_%s.csv' LOG_DIR RUN_TS
+fileopen f_out RESULT_FILE 0
+if f_out <> -1 then
+    filewriteln f_out 'Timestamp,Device,IP,SSH,Telnet,Summary'
+    fileclose f_out
+endif
+
+; 未接続時のみ踏み台へSSH接続
+if ALREADY_CONNECTED = 0 then
+    sprintf2 CONNECT_STR '%s:%s /ssh /2 /auth=password /user=%s /passwd=%s' BASTION_HOST BASTION_PORT BASTION_USER BASTION_PASS
+    if SILENT_MODE = 1 then
+        strconcat CONNECT_STR ' /nosecuritywarning'
+    endif
+    connect CONNECT_STR
+    if result <> 2 then
+        if SILENT_MODE = 0 then
+            messagebox '踏み台サーバへのSSH接続に失敗しました。' '接続エラー'
+        endif
+        end
+    endif
+    timeout = 15
+    wait BASTION_PROMPT '#' '$' '%' '>'
+    if result = 0 then
+        if SILENT_MODE = 0 then
+            messagebox '踏み台プロンプト待機がタイムアウトしました。' '接続エラー'
+        endif
+        disconnect 0
+        end
+    endif
+endif
+mpause 200
+flushrecv
+
+; 踏み台上に正規 ssh/telnet 判定用シェル関数を1回だけ定義
+SSH_HARD_TO = SSH_CONN_TO + 2
+sendln '_chk_proto() {'
+sendln '  local ip="$1" so to s="CLOSED" t="CLOSED"'
+sprintf2 F_SSH '  so=$(timeout %d ssh -o BatchMode=yes -o ConnectTimeout=%d -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password "probe@$ip" </dev/null 2>&1)' SSH_HARD_TO SSH_CONN_TO
+sendln F_SSH
+sendln '  case "$so" in'
+sendln '    *"no matching"*|*"no mutual"*|*"Unable to negotiate"*) s="OPEN(Legacy)" ;;'
+sendln '    *"Permission denied"*|*"Authentication"*|*"keyboard-interactive"*|*"assword"*) s="OPEN" ;;'
+sendln '  esac'
+sprintf2 F_TEL '  to=$( (sleep 1; printf "\035quit\015\012") | timeout %d telnet "$ip" 23 2>&1 )' TELNET_TO
+sendln F_TEL
+sendln '  case "$to" in'
+sendln '    *"Connected to"*)'
+sendln '      case "$to" in'
+sendln '        *"ogin:"*|*"name:"*|*"Name:"*|*"ser:"*|*"assword:"*|*"ASSWORD:"*|*">"*|*"#"*) t="OPEN" ;;'
+sendln '        *"Connection closed by foreign host"*) t="CLOSED" ;;'
+sendln '        *) t="OPEN" ;;'
+sendln '      esac ;;'
+sendln '  esac'
+sendln '  echo "__PRO""TO__:$s:$t:__END__"'
+sendln '}'
+sendln 'echo "__PRO""TO_INIT_OK__"'
+timeout = 5
+wait '__PROTO_INIT_OK__'
+mpause 150
+flushrecv
+
+; --- 3. device.csv メインループ ---
+TOTAL_COUNT  = 0
+SSH_OPEN_CNT = 0
+TEL_OPEN_CNT = 0
+DEV_NAME     = '(起動中)'
+DEV_IP       = '-'
+
+fileopen f_csv CSV_FILE 0 1
+if f_csv = -1 then
+    if SILENT_MODE = 0 then
+        messagebox '機器一覧CSVを開けませんでした。' 'エラー'
+    endif
+    if ALREADY_CONNECTED = 0 then
+        sendln 'exit'
+        disconnect 0
+    endif
+    end
+endif
+CSV_EOF = 0
+
+:read_csv_loop
+testlink
+if result <> 2 goto bastion_disconnected
+if CSV_EOF = 1 goto end_csv_loop
+line = ''
+filereadln f_csv line
+if result = 1 then
+    CSV_EOF = 1
+    strlen line
+    if result = 0 goto end_csv_loop
+endif
+
+call pc_clean_csv_line
+if CL_SKIP = 1 goto read_csv_loop
+
+strsplit line ',' 3
+DEV_NAME = groupmatchstr1
+DEV_IP   = groupmatchstr2
+strtrim DEV_NAME TRIM_FIELD
+strtrim DEV_IP   TRIM_FIELD
+
+; ヘッダ行・IP空欄スキップ
+tolower H_NAME DEV_NAME
+sprintf2 H_CHK '|%s|' H_NAME
+strscan HDR_DEV H_CHK
+if result > 0 goto read_csv_loop
+strlen DEV_IP
+if result = 0 goto read_csv_loop
+
+TOTAL_COUNT = TOTAL_COUNT + 1
+strlen DEV_NAME
+if result = 0 then
+    DEV_NAME = DEV_IP
+endif
+
+if paramcnt < 3 then
+    sprintf2 T_STR '[SSH/Telnet確認 #%d] %s (%s)' TOTAL_COUNT DEV_NAME DEV_IP
+    settitle T_STR
+    sprintf2 DLG_MSG '機器 #%d: %s (%s)%s正規 SSH / Telnet 応答を確認中...' TOTAL_COUNT DEV_NAME DEV_IP CRLF
+    statusbox DLG_MSG 'SSH/Telnet 有効性確認中'
+endif
+
+flushrecv
+sprintf2 RUN_CMD '_chk_proto %s' DEV_IP
+sendln RUN_CMD
+
+WAIT_SEC = SSH_HARD_TO + TELNET_TO
+WAIT_SEC = WAIT_SEC + 5
+timeout = WAIT_SEC
+waitln '__PROTO__:'
+if result = 1 then
+    strscan inputstr '__PROTO__:'
+    R_POS = result
+    strlen inputstr
+    R_REM = result - R_POS
+    R_REM = R_REM + 1
+    strcopy inputstr R_POS R_REM R_LINE
+    strsplit R_LINE ':' 4
+    R_SSH    = groupmatchstr2
+    R_TELNET = groupmatchstr3
+    strtrim R_SSH    TRIM_WS
+    strtrim R_TELNET TRIM_WS
+
+    IS_SSH = 0
+    IS_TEL = 0
+    strscan R_SSH 'OPEN'
+    if result > 0 then
+        IS_SSH = 1
+        SSH_OPEN_CNT = SSH_OPEN_CNT + 1
+    endif
+    strscan R_TELNET 'OPEN'
+    if result > 0 then
+        IS_TEL = 1
+        TEL_OPEN_CNT = TEL_OPEN_CNT + 1
+    endif
+
+    if IS_SSH = 1 && IS_TEL = 1 then
+        R_SUMMARY = 'SSH & Telnet'
+    elseif IS_SSH = 1 then
+        strscan R_SSH 'Legacy'
+        if result > 0 then
+            R_SUMMARY = 'SSH Only (Legacy)'
+        else
+            R_SUMMARY = 'SSH Only'
+        endif
+    elseif IS_TEL = 1 then
+        R_SUMMARY = 'Telnet Only'
+    else
+        R_SUMMARY = 'Neither'
+    endif
+else
+    send #3
+    mpause 200
+    flushrecv
+    R_SSH     = 'TIMEOUT'
+    R_TELNET  = 'TIMEOUT'
+    R_SUMMARY = 'Bastion Timeout'
+endif
+
+getdate NOW_TS '%Y/%m/%d %H:%M:%S'
+sprintf2 OUT_LINE '%s,%s,%s,%s,%s,%s' NOW_TS DEV_NAME DEV_IP R_SSH R_TELNET R_SUMMARY
+fileopen f_out RESULT_FILE 1
+if f_out <> -1 then
+    filewriteln f_out OUT_LINE
+    fileclose f_out
+endif
+
+if DEVICE_INTERVAL > 0 then
+    pause DEVICE_INTERVAL
+else
+    mpause 100
+endif
+goto read_csv_loop
+
+:end_csv_loop
+fileclose f_csv
+if paramcnt < 3 then
+    closesbox
+    settitle 'SSH/Telnet 確認 - 完了'
+endif
+if ALREADY_CONNECTED = 0 then
+    testlink
+    if result = 2 then
+        sendln 'exit'
+        mpause 500
+    endif
+    disconnect 0
+    if SILENT_MODE = 1 then
+        closett
+    endif
+endif
+if SILENT_MODE = 0 then
+    sprintf2 END_MSG 'SSH/Telnet の有効性確認が完了しました。%s対象: %d台 (SSH可: %d / Telnet可: %d)%s結果CSV: %s' CRLF TOTAL_COUNT SSH_OPEN_CNT TEL_OPEN_CNT CRLF RESULT_FILE
+    messagebox END_MSG '完了'
+endif
+end
+
+:bastion_disconnected
+fileclose f_csv
+if paramcnt < 3 then
+    closesbox
+endif
+if SILENT_MODE = 0 then
+    sprintf2 ERR_MSG '踏み台サーバとの通信が切断されました。%s中断時の対象: %s (%s)' CRLF DEV_NAME DEV_IP
+    messagebox ERR_MSG '踏み台切断エラー'
+endif
+end
+
+; --- ローカルサブルーチン ---
+:pc_resolve_path
+    strscan RESOLVE_VAL '\'
+    if result = 0 then
+        strscan RESOLVE_VAL '/'
+        if result = 0 then
+            strscan RESOLVE_VAL ':'
+            if result = 0 then
+                sprintf2 RESOLVE_VAL '%s\%s' BASE_DIR RESOLVE_VAL
+            endif
+        endif
+    endif
+return
+
+:pc_clean_csv_line
+    CL_SKIP = 0
+    strlen line
+    if result >= 3 then
+        strcopy line 1 3 B3
+        strcompare B3 #239#187#191
+        if result = 0 then
+            strlen line
+            B_REM = result - 3
+            if B_REM > 0 then
+                strcopy line 4 B_REM line
+            else
+                line = ''
+            endif
+        endif
+    endif
+    strtrim line TRIM_WS
+    strlen line
+    if result = 0 then
+        CL_SKIP = 1
+        return
+    endif
+    strcopy line 1 1 CL_FC
+    strscan CMT_CHARS CL_FC
+    if result > 0 then
+        CL_SKIP = 1
+    endif
+return

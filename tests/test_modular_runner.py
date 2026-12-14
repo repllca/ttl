@@ -18,10 +18,12 @@ WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN_TTL = os.path.join(WORKSPACE_DIR, "runner.ttl")
 LOGIN_CHECK_TTL = os.path.join(WORKSPACE_DIR, "login_check.ttl")
 REACH_CHECK_TTL = os.path.join(WORKSPACE_DIR, "reach_check.ttl")
+PROTO_CHECK_TTL = os.path.join(WORKSPACE_DIR, "proto_check.ttl")
 MODULAR_FILES = [
     MAIN_TTL,
     LOGIN_CHECK_TTL,
     REACH_CHECK_TTL,
+    PROTO_CHECK_TTL,
     os.path.join(WORKSPACE_DIR, "lib", "init.ttl"),
     os.path.join(WORKSPACE_DIR, "lib", "auth.ttl"),
     os.path.join(WORKSPACE_DIR, "lib", "exec_device.ttl"),
@@ -406,6 +408,44 @@ class TestModularTTLEndToEnd(unittest.TestCase):
             self.assertIn("TELNET-ONLY,192.168.10.252,OK,SKIP,SKIP,Ping OK", txt)
             self.assertIn("PING-ONLY,192.168.10.250,OK,SKIP,SKIP,Ping OK", txt)
             self.assertIn("DEAD-NODE,192.168.10.254,NG,SKIP,SKIP,Ping NG", txt)
+        finally:
+            if os.path.exists(temp_dev):
+                os.remove(temp_dev)
+
+    def test_proto_check_ttl_ssh_telnet_banner_survey(self):
+        """Verify proto_check.ttl checks SSH (including Legacy) and Telnet via standard clients."""
+        logs_dir = self._clean_logs()
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_dev:
+            tf_dev.write(
+                "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile\n"
+                "SSH-ONLY,192.168.10.1,,,,,\n"
+                "SSH-LEGACY,192.168.10.249,,,,,\n"
+                "DUAL-NODE,192.168.10.2,,,,,\n"
+                "TELNET-ONLY,192.168.10.252,,,,,\n"
+                "DEAD-NODE,192.168.10.254,,,,,\n"
+            )
+            temp_dev = tf_dev.name
+
+        try:
+            session = MockSession()
+            engine = TTLEngine(
+                WORKSPACE_DIR,
+                session,
+                params=["proto_check.ttl", "logs", "mock_pass", temp_dev, "1"],
+            )
+            engine.load_script(PROTO_CHECK_TTL)
+            engine.run(strict_402=False)
+
+            res_files = glob.glob(os.path.join(logs_dir, "proto_check_*.csv"))
+            self.assertEqual(len(res_files), 1)
+            with open(res_files[0], "r", encoding="utf-8") as f:
+                txt = f.read()
+            self.assertIn("Timestamp,Device,IP,SSH,Telnet,Summary", txt)
+            self.assertIn("SSH-ONLY,192.168.10.1,OPEN,CLOSED,SSH Only", txt)
+            self.assertIn("SSH-LEGACY,192.168.10.249,OPEN(Legacy),CLOSED,SSH Only (Legacy)", txt)
+            self.assertIn("DUAL-NODE,192.168.10.2,OPEN,OPEN,SSH & Telnet", txt)
+            self.assertIn("TELNET-ONLY,192.168.10.252,CLOSED,OPEN,Telnet Only", txt)
+            self.assertIn("DEAD-NODE,192.168.10.254,CLOSED,CLOSED,Neither", txt)
         finally:
             if os.path.exists(temp_dev):
                 os.remove(temp_dev)
