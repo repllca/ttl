@@ -110,6 +110,25 @@ class MockSession:
             if 'echo "__BAS""TION_RETURN__"' in cmd and not cmd.startswith(("ssh ", "telnet ")):
                 return "__BASTION_RETURN__\r\n[bastion_user@bastion ~]$ "
 
+            # Reachability check one-liner (reach_check.ttl)
+            if 'echo "__REA""CH__:' in cmd:
+                import re as _re
+                m_ip = _re.search(r"/dev/tcp/([^/]+)/22", cmd)
+                ip = m_ip.group(1) if m_ip else ""
+                if ip == "192.168.10.254":
+                    p, s, t = "NG", "CLOSED", "CLOSED"
+                elif ip == "192.168.10.252":
+                    p, s, t = "OK", "CLOSED", "OPEN"
+                elif ip == "192.168.10.1":
+                    p, s, t = "OK", "OPEN", "CLOSED"
+                elif ip == "192.168.10.2":
+                    p, s, t = "OK", "OPEN", "OPEN"
+                elif ip == "192.168.10.250":
+                    p, s, t = "OK", "CLOSED", "CLOSED"
+                else:
+                    p, s, t = "OK", "OPEN", "CLOSED"
+                return f"__REACH__:{p}:{s}:{t}:__END__\r\n[bastion_user@bastion ~]$ "
+
             # Strip chained '; echo "__BAS""TION_RETURN__"' if present
             if '; echo "__BAS""TION_RETURN__"' in cmd:
                 self.pending_bastion_marker = True

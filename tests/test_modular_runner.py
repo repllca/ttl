@@ -17,9 +17,11 @@ from tests.ttl_engine import TTLEngine
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAIN_TTL = os.path.join(WORKSPACE_DIR, "runner.ttl")
 LOGIN_CHECK_TTL = os.path.join(WORKSPACE_DIR, "login_check.ttl")
+REACH_CHECK_TTL = os.path.join(WORKSPACE_DIR, "reach_check.ttl")
 MODULAR_FILES = [
     MAIN_TTL,
     LOGIN_CHECK_TTL,
+    REACH_CHECK_TTL,
     os.path.join(WORKSPACE_DIR, "lib", "init.ttl"),
     os.path.join(WORKSPACE_DIR, "lib", "auth.ttl"),
     os.path.join(WORKSPACE_DIR, "lib", "exec_device.ttl"),
@@ -369,6 +371,44 @@ class TestModularTTLEndToEnd(unittest.TestCase):
             for p in (temp_cred, temp_dev):
                 if os.path.exists(p):
                     os.remove(p)
+
+    def test_reach_check_ttl_ping_ssh_telnet_survey(self):
+        """Verify reach_check.ttl checks Ping, SSH(22), and Telnet(23) and writes reachability_*.csv."""
+        logs_dir = self._clean_logs()
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_dev:
+            tf_dev.write(
+                "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile\n"
+                "SSH-ONLY,192.168.10.1,,,,,\n"
+                "DUAL-NODE,192.168.10.2,,,,,\n"
+                "TELNET-ONLY,192.168.10.252,,,,,\n"
+                "PING-ONLY,192.168.10.250,,,,,\n"
+                "DEAD-NODE,192.168.10.254,,,,,\n"
+            )
+            temp_dev = tf_dev.name
+
+        try:
+            session = MockSession()
+            engine = TTLEngine(
+                WORKSPACE_DIR,
+                session,
+                params=["reach_check.ttl", "logs", "mock_pass", temp_dev, "1"],
+            )
+            engine.load_script(REACH_CHECK_TTL)
+            engine.run(strict_402=False)
+
+            res_files = glob.glob(os.path.join(logs_dir, "reachability_*.csv"))
+            self.assertEqual(len(res_files), 1)
+            with open(res_files[0], "r", encoding="utf-8") as f:
+                txt = f.read()
+            self.assertIn("Timestamp,Device,IP,Ping,SSH(22),Telnet(23),Summary", txt)
+            self.assertIn("SSH-ONLY,192.168.10.1,OK,OPEN,CLOSED,SSH Only", txt)
+            self.assertIn("DUAL-NODE,192.168.10.2,OK,OPEN,OPEN,SSH & Telnet", txt)
+            self.assertIn("TELNET-ONLY,192.168.10.252,OK,CLOSED,OPEN,Telnet Only", txt)
+            self.assertIn("PING-ONLY,192.168.10.250,OK,CLOSED,CLOSED,Ping Only (No SSH/Telnet)", txt)
+            self.assertIn("DEAD-NODE,192.168.10.254,NG,CLOSED,CLOSED,Unreachable", txt)
+        finally:
+            if os.path.exists(temp_dev):
+                os.remove(temp_dev)
 
 
 if __name__ == "__main__":

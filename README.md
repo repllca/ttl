@@ -36,6 +36,7 @@
 .
 ├── runner.ttl               # ★分割版メインマクロ（Tera Term 5.x / 5.4.1 向け・通常ログ収集）
 ├── login_check.ttl          # ★ログイン可否確認専用マクロ（コマンド実行・機器ログ保存をスキップ）
+├── reach_check.ttl          # ★疎通・ポート確認専用マクロ（Ping / SSH 22 / Telnet 23 一括調査）
 ├── lib/                     # runner.ttl から include される機能別モジュール群
 │   ├── init.ttl             #   起動設定・パス解決・ログCSV/devicesフォルダ準備・踏み台接続
 │   ├── auth.ttl             #   credentials.csv 選択・リアルタイム先頭移動・SSH/Telnet 2段階ログイン
@@ -63,6 +64,7 @@
 ### マクロの使い分け
 - **`runner.ttl` ＋ `lib/`（おすすめ / Tera Term 5.x・5.4.1 対応）**: `include` による役割別ファイル分割とモダン命令を採用し、`credentials.csv` のリアルタイム先頭移動・結果CSVへのパターン名出力・`logs\devices\` 分離・無人実行（`SILENT_MODE`）を備えた最新版です。GitHub Actions 上で本物の Tera Term 5.4.1（`ttpmacro.exe`）＋実 SSH2/Telnet サーバによる E2E 検証も行っています。
 - **`login_check.ttl`（ログイン可否の事前確認専用 / Tera Term 5.x・5.4.1 対応）**: `LOGIN_ONLY_MODE = 1` で `runner.ttl` を実行します。特権昇格（`enable`）・ページング解除・コマンド実行・機器個別ログ保存をすべてスキップして即切断し、「今わかっているパスワードでどの機器に入れるか／どのパターン名で開いたか」だけを高速に `summary_*.csv`・`resolved_accounts_*.csv`・`attempts_*.csv` へ出力します。
+- **`reach_check.ttl`（Ping / SSH / Telnet 疎通一括調査専用 / Tera Term 5.x・5.4.1 対応）**: `device.csv` の全機器に対して踏み台から Ping・SSH (TCP 22)・Telnet (TCP 23) の有効性を一括調査し、`logs/reachability_YYYYMMDD_HHMMSS.csv` へ出力します。
 - **`device_runner.ttl`（互換用レガシー版 / Tera Term 4.02〜4.x）**: 1ファイル完結・インライン複数候補（`user1|user2`）を含む旧バージョンです（※新機能は `runner.ttl` のみに実装されています）。
 
 ---

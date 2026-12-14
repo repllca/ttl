@@ -269,6 +269,90 @@ jobs:
           print('ALL REAL TERA TERM 5.4.1 LOGIN_CHECK ASSERTIONS PASSED!')
           "@
 
+      - name: Run Real Tera Term 5.4.1 reach_check.ttl E2E
+        shell: pwsh
+        run: |
+          $ws = (Get-Location).Path
+          $devCsv  = Join-Path $ws "ci_device_rc.csv"
+          $logDir  = Join-Path $ws "ci_logs_rc"
+
+          @(
+            "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile",
+            "RC-DUAL,192.168.10.1,,,,,",
+            "RC-SSH,192.168.10.251,,,,,",
+            "RC-TELNET,192.168.10.252,,,,,",
+            "RC-DEAD,192.168.10.254,,,,,"
+          ) | Set-Content -Path $devCsv -Encoding UTF8
+
+          $srvOut = Join-Path $ws "ci_rc_server_out.log"
+          $srvErr = Join-Path $ws "ci_rc_server_err.log"
+          $srv = Start-Process -FilePath "python" -ArgumentList "tests/real_ssh_ci_server.py" -RedirectStandardOutput $srvOut -RedirectStandardError $srvErr -PassThru -NoNewWindow
+          Start-Sleep -Seconds 2
+
+          try {
+            $rcTtl = Join-Path $ws "reach_check.ttl"
+            $macroArgs = @(
+              "/V",
+              "`"$rcTtl`"",
+              "`"$logDir`"",
+              "mock_pass",
+              "`"$devCsv`"",
+              "1",
+              "127.0.0.1",
+              "2222",
+              "bastion_user"
+            )
+            Write-Host "Launching real ttpmacro.exe (reach_check.ttl): $env:TTPMACRO_EXE $($macroArgs -join ' ')"
+            $proc = Start-Process -FilePath $env:TTPMACRO_EXE -ArgumentList $macroArgs -PassThru
+            $deadline = (Get-Date).AddSeconds(45)
+            $done = $false
+            while ((Get-Date) -lt $deadline) {
+              if ($proc.HasExited) {
+                $done = $true
+                break
+              }
+              $resFile = Get-ChildItem -Path $logDir -Filter "reachability_*.csv" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($resFile) {
+                $resLines = (Get-Content $resFile.FullName -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("Timestamp") })
+                if ($resLines.Count -ge 4) {
+                  Start-Sleep -Seconds 2
+                  $done = $true
+                  break
+                }
+              }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            }
+            if (-not $done) {
+              Write-Error "Real ttpmacro.exe reach_check.ttl did not complete within 45s!"
+              exit 1
+            }
+            Write-Host "Real Tera Term 5.4.1 reach_check.ttl completed cleanly!"
+          }
+          finally {
+            Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+            Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+
+          python -c @"
+          import glob, os
+          log_dir = r'$logDir'
+          files = glob.glob(os.path.join(log_dir, 'reachability_*.csv'))
+          assert files, f'No reachability CSV found in {log_dir}'
+          with open(files[-1], 'r', encoding='utf-8') as f:
+              txt = f.read()
+          print('=== REAL TERA TERM REACHABILITY ===\n' + txt)
+          rows = {l.split(',')[1]: l.split(',') for l in txt.splitlines() if l.strip() and not l.startswith('Timestamp')}
+          assert rows['RC-DUAL'][3:7] == ['OK', 'OPEN', 'OPEN', 'SSH & Telnet'], rows
+          assert rows['RC-SSH'][3:7] == ['OK', 'OPEN', 'CLOSED', 'SSH Only'], rows
+          assert rows['RC-TELNET'][3:7] == ['OK', 'CLOSED', 'OPEN', 'Telnet Only'], rows
+          assert rows['RC-DEAD'][3:7] == ['NG', 'CLOSED', 'CLOSED', 'Unreachable'], rows
+          print('ALL REAL TERA TERM 5.4.1 REACH_CHECK ASSERTIONS PASSED!')
+          "@
+
       - name: Upload Windows Logs Artifact
         if: always()
         uses: actions/upload-artifact@v4
