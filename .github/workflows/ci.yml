@@ -256,8 +256,9 @@ jobs:
             Get-Process ttermpro -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           }
 
-          python -c @"
-          import glob, os
+          python -X utf8 -c @"
+          import glob, os, sys
+          sys.stdout.reconfigure(encoding='utf-8')
           log_dir = r'$logDir'
           sums = glob.glob(os.path.join(log_dir, 'summary_*.csv'))
           assert sums, f'No summary CSV found in {log_dir}'

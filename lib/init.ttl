@@ -126,8 +126,7 @@ sprintf2 ATTEMPT_LOG_FILE '%s\attempts_%s.csv'          LOG_DIR RUN_TS
 
 INIT_PATH = SUMMARY_FILE
 if LOGIN_ONLY_MODE = 1 then
-    INIT_HDR = #239#187#191
-    strconcat INIT_HDR '日時,IPアドレス,ホスト名,プロトコル,ログイン情報,ログイン結果,詳細,ログインユーザー,パターン名'
+    INIT_HDR = '日時,IPアドレス,ホスト名,プロトコル,ログイン情報,ログイン結果,詳細,ログインユーザー,パターン名'
 else
     INIT_HDR = 'Timestamp,Device,IP,Protocol,FinalPrompt,Status,Detail,LoggedInUser,Pattern'
 endif
