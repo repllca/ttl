@@ -1,4 +1,4 @@
-; ==============================================================================
+﻿; ==============================================================================
 ; SSH / Telnet 有効性確認マクロ（正規コマンド方式）[Tera Term 5.x (5.4.1対応)]
 ; ==============================================================================
 ; device.csv の全機器に対し、ポートスキャン(/dev/tcp)ではなく踏み台の正規
@@ -113,9 +113,7 @@ if LD_LEN > 1 then
 endif
 
 ; ログフォルダ作成 & 出力CSVヘッダ作成
-sprintf2 MKDIR_CMD 'cmd /c mkdir "%s"' LOG_DIR
-exec MKDIR_CMD
-mpause 400
+foldercreate LOG_DIR
 
 getdate RUN_TS '%Y%m%d_%H%M%S'
 sprintf2 RESULT_FILE '%s\proto_check_%s.csv' LOG_DIR RUN_TS

@@ -57,7 +57,7 @@ class TTLEngine:
         self.max_steps = 50000
 
     def load_script(self, ttl_path):
-        with open(ttl_path, "r", encoding="utf-8") as f:
+        with open(ttl_path, "r", encoding="utf-8-sig") as f:
             lines = f.readlines()
 
         self.instructions = []
@@ -574,7 +574,16 @@ class TTLEngine:
             self.pc += 1
             return
 
-        # 26. pause / mpause / exec
+        # 26. pause / mpause / exec / foldercreate
+        if cmd == "foldercreate":
+            d_raw = str(self._eval_expr(code[len(cmd):].strip()))
+            d_clean = os.path.normpath(d_raw.replace("\\", os.sep).replace("/", os.sep))
+            d_path = os.path.join(self.workspace_dir, d_clean) if not os.path.isabs(d_clean) else d_clean
+            os.makedirs(d_path, exist_ok=True)
+            self.vars["result"] = 0
+            self.pc += 1
+            return
+
         if cmd in ("pause", "mpause", "exec"):
             self.pc += 1
             return

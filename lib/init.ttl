@@ -1,4 +1,4 @@
-; ==============================================================================
+﻿; ==============================================================================
 ; lib\init.ttl : 起動パラメータ処理・パス解決・ログCSV初期化・踏み台SSH接続
 ; ==============================================================================
 
@@ -101,17 +101,13 @@ if LD_LEN > 1 then
     endif
 endif
 
-; ログフォルダ作成 (サマリ用 LOG_DIR & 機器個別ログ用 DEV_LOG_DIR) & 各種CSV初期化
-sprintf2 MKDIR_CMD 'cmd /c mkdir "%s"' LOG_DIR
-exec MKDIR_CMD
-mpause 400
+; ログフォルダ作成 (同期作成: foldercreate) & 各種CSV初期化
+foldercreate LOG_DIR
 if LOGIN_ONLY_MODE = 0 then
     strlen DEF_DEV_LOG_SUBDIR
     if result > 0 then
         sprintf2 DEV_LOG_DIR '%s\%s' LOG_DIR DEF_DEV_LOG_SUBDIR
-        sprintf2 MKDIR_DEV_CMD 'cmd /c mkdir "%s"' DEV_LOG_DIR
-        exec MKDIR_DEV_CMD
-        mpause 200
+        foldercreate DEV_LOG_DIR
     else
         DEV_LOG_DIR = LOG_DIR
     endif

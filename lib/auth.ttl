@@ -1,4 +1,4 @@
-; ==============================================================================
+﻿; ==============================================================================
 ; lib\auth.ttl : 認証候補選択 (device.csv / credentials.csv) & SSH/Telnet 2段階認証
 ;   出力: LOGIN_SUCCESS (1=成功/0=失敗), INIT_PROMPT_IDX, IS_DEVICE_LOGGED_IN,
 ;         DEV_USER, DEV_PASS, DEV_ENPASS, DEV_PROTO, DEV_DETAIL, BASTION_LOST

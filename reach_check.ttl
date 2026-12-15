@@ -1,4 +1,4 @@
-; ==============================================================================
+﻿; ==============================================================================
 ; 機器疎通確認マクロ [Tera Term 5.x (5.4.1対応)]
 ; ==============================================================================
 ; device.csv の全機器に対し、踏み台サーバから Ping 疎通を一括調査します。
@@ -113,9 +113,7 @@ if LD_LEN > 1 then
 endif
 
 ; ログフォルダ作成 & 出力CSVヘッダ作成
-sprintf2 MKDIR_CMD 'cmd /c mkdir "%s"' LOG_DIR
-exec MKDIR_CMD
-mpause 400
+foldercreate LOG_DIR
 
 getdate RUN_TS '%Y%m%d_%H%M%S'
 sprintf2 RESULT_FILE '%s\reachability_%s.csv' LOG_DIR RUN_TS

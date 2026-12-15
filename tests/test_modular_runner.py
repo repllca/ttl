@@ -33,7 +33,7 @@ MODULAR_FILES = [
 VALID_TTL_5X_COMMANDS = {
     "connect", "disconnect", "passwordbox", "messagebox", "inputbox", "yesnobox",
     "wait", "waitln", "waitrecv", "waitregex", "flushrecv", "sendln", "send",
-    "fileopen", "filereadln", "filewriteln", "fileclose", "filedelete",
+    "fileopen", "filereadln", "filewriteln", "fileclose", "filedelete", "foldercreate",
     "strconcat", "strcopy", "strcompare", "strlen", "strscan", "sprintf", "sprintf2",
     "strsplit", "strtrim", "strdim", "tolower", "toupper", "strmatch", "getdate",
     "logopen", "logwrite", "logclose", "pause", "mpause", "timeout", "end", "exit", "goto",
@@ -55,7 +55,7 @@ class TestModularTTLSyntax(unittest.TestCase):
     def test_all_modules_syntax_local_labels_and_waits(self):
         """Verify every module has file-local labels/gotos/calls, balanced if/endif, <=10 wait args, valid 5.x cmds."""
         for path in MODULAR_FILES:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8-sig") as f:
                 lines = [l.strip() for l in f]
 
             declared = set()
