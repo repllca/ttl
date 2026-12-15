@@ -262,6 +262,9 @@ jobs:
           log_dir = r'$logDir'
           sums = glob.glob(os.path.join(log_dir, 'summary_*.csv'))
           assert sums, f'No summary CSV found in {log_dir}'
+          with open(sums[-1], 'rb') as bf:
+              raw_head = bf.read(3)
+          assert raw_head == b'\xef\xbb\xbf', f'Expected UTF-8 BOM for Excel, got {raw_head!r}'
           with open(sums[-1], 'r', encoding='utf-8-sig') as f:
               txt = f.read()
           print('=== REAL TERA TERM LOGIN_CHECK SUMMARY ===\n' + txt)

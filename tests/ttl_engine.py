@@ -497,13 +497,16 @@ class TTLEngine:
             self.pc += 1
             return
 
-        # 20. filewriteln <fd_var> <val>
-        if cmd == "filewriteln":
+        # 20. filewriteln / filewrite <fd_var> <val>
+        if cmd in ("filewriteln", "filewrite"):
             fd = self.vars.get(parts[1], -1)
-            val = self._eval_expr(code[len("filewriteln"):].strip()[len(parts[1]):].strip())
+            val = self._eval_expr(code[len(cmd):].strip()[len(parts[1]):].strip())
             fh = self.open_files.get(fd)
             if fh:
-                fh.write(str(val) + "\n")
+                s = str(val)
+                if s == "\xef\xbb\xbf":
+                    s = "\ufeff"
+                fh.write(s + ("\n" if cmd == "filewriteln" else ""))
                 fh.flush()
             self.pc += 1
             return

@@ -121,12 +121,15 @@ sprintf2 RESOLVED_FILE    '%s\resolved_accounts_%s.csv' LOG_DIR RUN_TS
 sprintf2 ATTEMPT_LOG_FILE '%s\attempts_%s.csv'          LOG_DIR RUN_TS
 
 INIT_PATH = SUMMARY_FILE
+INIT_BOM  = 0
 if LOGIN_ONLY_MODE = 1 then
+    INIT_BOM = 1
     INIT_HDR = '日時,IPアドレス,ホスト名,プロトコル,ログイン情報,ログイン結果,詳細,ログインユーザー,パターン名'
 else
     INIT_HDR = 'Timestamp,Device,IP,Protocol,FinalPrompt,Status,Detail,LoggedInUser,Pattern'
 endif
 call init_write_hdr
+INIT_BOM  = 0
 INIT_PATH = RESOLVED_FILE
 INIT_HDR  = 'Device,IP,Pattern,LoggedInUser,Protocol,Status'
 call init_write_hdr
@@ -178,6 +181,9 @@ return
 :init_write_hdr
     fileopen f_init INIT_PATH 0
     if f_init <> -1 then
+        if INIT_BOM = 1 then
+            filewrite f_init #239#187#191
+        endif
         filewriteln f_init INIT_HDR
         fileclose f_init
     endif
