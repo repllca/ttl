@@ -415,6 +415,8 @@ elseif S1 >= 2 && S1 <= 5 then
     endif
     mpause 120
     sendln ACTIVE_USER
+    strlen ACTIVE_PASS
+    if result = 0 goto login_stage2_wait
     goto login_stage1_loop
 elseif S1 = 6 || S1 = 7 || S1 = 9 || S1 = 10 then
     mpause 120

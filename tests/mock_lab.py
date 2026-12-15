@@ -223,6 +223,8 @@ class MockSession:
                 device["bad_user"] = True
             else:
                 device["bad_user"] = False
+            if device.get("user_only"):
+                return self._finish_login(device)
             device["state"] = "LOGIN_PASS"
             return "Password: "
 
@@ -348,6 +350,17 @@ class MockSession:
         return ""
 
     def _start_device_session(self, ip, user, proto, num_pw_prompts=3, has_legacy_kex=False):
+        # Simulated username-only Telnet device (no Password prompt, straight to shell after Username:)
+        if ip == "192.168.10.247" and proto == "telnet":
+            self.state = "DEVICE"
+            self.device_state = {
+                "ip": ip, "type": "cisco", "hostname": "SW-USER-ONLY",
+                "user": "", "proto": "telnet", "state": "LOGIN_USER",
+                "user_only": True, "priv": False, "paging": False,
+                "paging_disabled": False, "auth_fails": 0, "num_pw_prompts": 3,
+            }
+            return f"Trying {ip}...\r\nConnected to {ip}.\r\nUsername: "
+
         # Simulated password-only Telnet device (no Username prompt, straight to Password:)
         if ip == "192.168.10.248" and proto == "telnet":
             self.state = "DEVICE"

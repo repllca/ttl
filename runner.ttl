@@ -237,20 +237,10 @@ ACTIVE_USER      = ''
 ACTIVE_PASS      = ''
 ACTIVE_ENPASS    = ''
 
-; --- 3b. 直接ログイン確認モード (STRICT_DIRECT_CHECK = 1) のスキップ判定 ---
+; --- 3b. 直接ログイン確認モード (STRICT_DIRECT_CHECK = 1) のスキップ・情報判定 ---
+CRED_INFO_JP = 'あり'
 if STRICT_DIRECT_CHECK = 1 then
-    ; 1) プロトコル列に何か書かれていて ssh / telnet を含まない (http / 日本語など) なら即スキップ
-    ;    ※プロトコル列が空欄の場合は、パスワード等があれば SSH/Telnet 両方を試すため続行
-    strlen RAW_DEV_PROTO
-    if result > 0 && NP_SSH = 0 && NP_TEL = 0 then
-        DEV_STATUS    = 'SKIP'
-        PROMPT_SYMBOL = '-'
-        DEV_PROTO     = RAW_DEV_PROTO
-        sprintf2 DEV_DETAIL 'Skipped (Non SSH/Telnet: %s)' RAW_DEV_PROTO
-        goto record_device_result
-    endif
-
-    ; 2) ユーザー名・パスワードの有効性チェック
+    ; まずログイン情報(ユーザー名・パスワード)の有無を判定
     CHK_CRED_VAL = DEV_USER
     call check_cred_missing
     U_MISS = CRED_IS_MISSING
@@ -258,29 +248,64 @@ if STRICT_DIRECT_CHECK = 1 then
     call check_cred_missing
     P_MISS = CRED_IS_MISSING
 
-    ; パスワードなし/不明は SSH・Telnet どちらも不可のためスキップ
-    if P_MISS = 1 then
+    if U_MISS = 0 && P_MISS = 0 then
+        CRED_INFO_JP = 'あり'
+    elseif U_MISS = 1 && P_MISS = 0 then
+        CRED_INFO_JP = 'あり(PWのみ)'
+    elseif U_MISS = 0 && P_MISS = 1 then
+        CRED_INFO_JP = 'あり(ユーザー名のみ)'
+    else
+        CRED_INFO_JP = '不足(両方なし/不明)'
+    endif
+
+    ; 1) プロトコル判定: http / https はポートスキャンせず SSH → Telnet 両方を試行対象とする
+    IS_HTTP_PROTO = 0
+    tolower RP_LOW RAW_DEV_PROTO
+    strscan RP_LOW 'http'
+    if result > 0 then
+        IS_HTTP_PROTO = 1
+    endif
+
+    ; 空欄・ssh・telnet・http/https 以外 (日本語メモ等) は接続せずスキップ
+    strlen RAW_DEV_PROTO
+    if result > 0 && NP_SSH = 0 && NP_TEL = 0 && IS_HTTP_PROTO = 0 then
         DEV_STATUS    = 'SKIP'
         PROMPT_SYMBOL = '-'
-        if U_MISS = 1 then
-            DEV_DETAIL = 'Skipped (No/Unknown User & Password)'
-        else
-            DEV_DETAIL = 'Skipped (No/Unknown Password)'
-        endif
+        DEV_PROTO     = RAW_DEV_PROTO
+        sprintf2 DEV_DETAIL '非対象プロトコル(%s)' RAW_DEV_PROTO
         goto record_device_result
     endif
 
-    ; ユーザー名なし/不明の扱い:
-    ;   - SSH のみ指定 → ユーザー名必須のためスキップ
-    ;   - Telnet 指定 または プロトコル空欄/両方 → ユーザー名なし Telnet (PWのみ認証) として実行
-    if U_MISS = 1 then
+    ; 2) ユーザー名・パスワード両方なし/不明ならスキップ
+    if U_MISS = 1 && P_MISS = 1 then
+        DEV_STATUS    = 'SKIP'
+        PROMPT_SYMBOL = '-'
+        DEV_DETAIL    = 'ログイン情報不足(ユーザー名・PWなし/不明)'
+        goto record_device_result
+    endif
+
+    ; 3) 片方のみありの場合の扱い:
+    ;    - SSH のみ指定 → ユーザー名・PW両方必須のためスキップ
+    ;    - Telnet 指定 / プロトコル空欄 / http → 片方のみで Telnet 試行可
+    if U_MISS = 1 || P_MISS = 1 then
         if NP_SSH = 1 && NP_TEL = 0 then
             DEV_STATUS    = 'SKIP'
             PROMPT_SYMBOL = '-'
-            DEV_DETAIL    = 'Skipped (No/Unknown User for SSH)'
+            if U_MISS = 1 then
+                CRED_INFO_JP = '不足(ユーザー名なし/不明)'
+                DEV_DETAIL   = 'ログイン情報不足(SSH用ユーザー名なし/不明)'
+            else
+                CRED_INFO_JP = '不足(PWなし/不明)'
+                DEV_DETAIL   = 'ログイン情報不足(SSH用PWなし/不明)'
+            endif
             goto record_device_result
         endif
-        DEV_USER       = ''
+        if U_MISS = 1 then
+            DEV_USER = ''
+        endif
+        if P_MISS = 1 then
+            DEV_PASS = ''
+        endif
         ORIG_DEV_PROTO = 'telnet'
         HAS_ORIG_PROTO = 1
         DEV_PROTO      = 'telnet'
@@ -354,7 +379,12 @@ endif
 getdate TS '%Y/%m/%d %H:%M:%S'
 fileopen f_sum SUMMARY_FILE 1
 if f_sum <> -1 then
-    sprintf2 SUM_LINE '%s,%s,%s,%s,%s,%s,%s,%s,%s' TS DEV_NAME DEV_IP DEV_PROTO PROMPT_SYMBOL DEV_STATUS DEV_DETAIL DEV_USER DEV_PATTERN
+    if LOGIN_ONLY_MODE = 1 then
+        call format_jp_result
+        sprintf2 SUM_LINE '%s,%s,%s,%s,%s,%s,%s,%s,%s' TS DEV_IP DEV_NAME DEV_PROTO CRED_INFO_JP STATUS_JP DETAIL_JP DEV_USER DEV_PATTERN
+    else
+        sprintf2 SUM_LINE '%s,%s,%s,%s,%s,%s,%s,%s,%s' TS DEV_NAME DEV_IP DEV_PROTO PROMPT_SYMBOL DEV_STATUS DEV_DETAIL DEV_USER DEV_PATTERN
+    endif
     filewriteln f_sum SUM_LINE
     fileclose f_sum
 endif
@@ -504,5 +534,74 @@ return
     strscan UNKNOWN_CREDS CHK_KEY
     if result > 0 then
         CRED_IS_MISSING = 1
+    endif
+return
+
+:format_jp_result
+    strcompare DEV_STATUS 'OK'
+    if result = 0 then
+        STATUS_JP = '成功'
+    else
+        strcompare DEV_STATUS 'SKIP'
+        if result = 0 then
+            STATUS_JP = 'スキップ'
+        else
+            STATUS_JP = '失敗'
+        endif
+    endif
+    DETAIL_JP = DEV_DETAIL
+    strscan DEV_DETAIL 'Login OK'
+    if result > 0 then
+        if AUTH_ATTEMPT > 1 then
+            sprintf2 DETAIL_JP 'ログイン成功(試行#%d)' AUTH_ATTEMPT
+        else
+            DETAIL_JP = 'ログイン成功'
+        endif
+        return
+    endif
+    strscan DEV_DETAIL 'Ping Failed'
+    if result > 0 then
+        DETAIL_JP = 'Ping不通(到達不可)'
+        return
+    endif
+    strscan DEV_DETAIL 'Wrong Password'
+    if result > 0 then
+        DETAIL_JP = '認証失敗(パスワード不一致)'
+        return
+    endif
+    strscan DEV_DETAIL 'Username Rejected'
+    if result > 0 then
+        DETAIL_JP = '認証失敗(ユーザー名拒否)'
+        return
+    endif
+    strscan DEV_DETAIL 'Connection Refused'
+    if result > 0 then
+        DETAIL_JP = '接続拒否・到達不可'
+        return
+    endif
+    strscan DEV_DETAIL 'Telnet Not Accepted'
+    if result > 0 then
+        DETAIL_JP = 'Telnet未対応・拒否'
+        return
+    endif
+    strscan DEV_DETAIL 'Algorithm Mismatch'
+    if result > 0 then
+        DETAIL_JP = 'SSH暗号方式不一致'
+        return
+    endif
+    strscan DEV_DETAIL 'Timeout'
+    if result > 0 then
+        DETAIL_JP = '応答タイムアウト'
+        return
+    endif
+    strscan DEV_DETAIL 'All '
+    if result > 0 then
+        DETAIL_JP = '全試行で認証失敗(SSH/Telnet)'
+        return
+    endif
+    strscan DEV_DETAIL 'Closed'
+    if result > 0 then
+        DETAIL_JP = '接続切断・拒否'
+        return
     endif
 return

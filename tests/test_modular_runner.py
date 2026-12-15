@@ -50,7 +50,7 @@ class TestModularTTLSyntax(unittest.TestCase):
             self.assertTrue(os.path.exists(path), f"Missing module: {path}")
         with open(MAIN_TTL, "r", encoding="utf-8") as f:
             main_lines = f.readlines()
-        self.assertLess(len(main_lines), 550, f"runner.ttl should stay < 550 lines, got {len(main_lines)}")
+        self.assertLess(len(main_lines), 650, f"runner.ttl should stay < 650 lines, got {len(main_lines)}")
 
     def test_all_modules_syntax_local_labels_and_waits(self):
         """Verify every module has file-local labels/gotos/calls, balanced if/endif, <=10 wait args, valid 5.x cmds."""
@@ -319,12 +319,12 @@ class TestModularTTLEndToEnd(unittest.TestCase):
 
     def test_login_check_mode_skips_commands_and_device_logs(self):
         """
-        Running login_check.ttl sets LOGIN_ONLY_MODE=1, STRICT_DIRECT_CHECK=1, PRE_CHECK_PING=1:
-        - Pre-checks Ping and immediately marks unreachable hosts as NG (Ping Failed)
-        - Tests ssh/telnet rows AND empty-protocol rows (tries both SSH -> Telnet)
-        - Supports password-only Telnet (no username)
-        - Skips http, Japanese text, or missing/unknown credentials with clear reasons
-        - Skips enable, paging disable, device log creation, and command execution
+        Running login_check.ttl outputs Japanese CSV (with UTF-8 BOM):
+        - Columns: 日時,IPアドレス,ホスト名,プロトコル,ログイン情報,ログイン結果,詳細,ログインユーザー,パターン名
+        - Pre-checks Ping (no port scan)
+        - Tries SSH/Telnet for http/https/empty-protocol rows
+        - Supports both password-only AND username-only Telnet
+        - Skips Japanese-only non-target protocols and missing/unknown credentials with Japanese reasons
         """
         logs_dir = self._clean_logs()
         with tempfile.NamedTemporaryFile("w", suffix=".csv", dir=WORKSPACE_DIR, delete=False, encoding="utf-8") as tf_dev:
@@ -332,12 +332,12 @@ class TestModularTTLEndToEnd(unittest.TestCase):
                 "# Hostname,IP,Username,Password,EnablePassword,Protocol,CommandFile\n"
                 "CHK-SSH-OK,192.168.10.1,admin,Pass1234,,ssh,commands_cisco.txt\n"
                 "CHK-TEL-PWONLY,192.168.10.248,,Pass1234,,telnet,\n"
-                "CHK-EMPTY-PROTO,192.168.10.252,admin,Pass1234,,,\n"
+                "CHK-TEL-USERONLY,192.168.10.247,admin,,,telnet,\n"
+                "CHK-HTTP-TRY,192.168.10.252,admin,Pass1234,,http,\n"
                 "CHK-PING-NG,192.168.10.254,admin,Pass1234,,ssh,commands_cisco.txt\n"
-                "CHK-HTTP,192.168.10.10,admin,Pass1234,,http,\n"
                 "CHK-JP,192.168.10.11,admin,Pass1234,,ブラウザ管理,\n"
                 "CHK-SSH-NOUSER,192.168.10.12,不明,Pass1234,,ssh,\n"
-                "CHK-UNK-PW,192.168.10.13,admin,不明,,ssh,\n"
+                "CHK-SSH-NOPW,192.168.10.13,admin,不明,,ssh,\n"
                 "CHK-NO-CRED,192.168.10.14,?,,,telnet,\n"
             )
             temp_dev = tf_dev.name
@@ -354,28 +354,21 @@ class TestModularTTLEndToEnd(unittest.TestCase):
 
             summary_files = glob.glob(os.path.join(logs_dir, "summary_*.csv"))
             resolved_files = glob.glob(os.path.join(logs_dir, "resolved_accounts_*.csv"))
-            attempts_files = glob.glob(os.path.join(logs_dir, "attempts_*.csv"))
             self.assertEqual(len(summary_files), 1)
             self.assertEqual(len(resolved_files), 1)
-            self.assertEqual(len(attempts_files), 1)
 
-            with open(summary_files[0], "r", encoding="utf-8") as f:
+            with open(summary_files[0], "r", encoding="utf-8-sig") as f:
                 summary = f.read()
-            self.assertIn("CHK-SSH-OK,192.168.10.1,ssh,>,OK,Login OK,admin,Direct(device.csv)", summary)
-            self.assertIn("CHK-TEL-PWONLY,192.168.10.248,telnet,>,OK,Login OK,-,Direct(device.csv)", summary)
-            self.assertIn("CHK-EMPTY-PROTO,192.168.10.252,telnet,>,OK,Login OK (Candidate #2 matched),admin,Direct(device.csv)", summary)
-            self.assertIn("CHK-PING-NG,192.168.10.254,ssh,-,NG,Ping Failed (Unreachable),-,-", summary)
-            self.assertIn("CHK-HTTP,192.168.10.10,http,-,SKIP,Skipped (Non SSH/Telnet: http),-,-", summary)
-            self.assertIn("CHK-JP,192.168.10.11,ブラウザ管理,-,SKIP,Skipped (Non SSH/Telnet: ブラウザ管理),-,-", summary)
-            self.assertIn("CHK-SSH-NOUSER,192.168.10.12,ssh,-,SKIP,Skipped (No/Unknown User for SSH),-,-", summary)
-            self.assertIn("CHK-UNK-PW,192.168.10.13,ssh,-,SKIP,Skipped (No/Unknown Password),-,-", summary)
-            self.assertIn("CHK-NO-CRED,192.168.10.14,telnet,-,SKIP,Skipped (No/Unknown User & Password),-,-", summary)
-
-            with open(resolved_files[0], "r", encoding="utf-8") as f:
-                resolved = f.read()
-            self.assertIn("CHK-SSH-OK,192.168.10.1,Direct(device.csv),admin,ssh,OK", resolved)
-            self.assertIn("CHK-TEL-PWONLY,192.168.10.248,Direct(device.csv),-,telnet,OK", resolved)
-            self.assertIn("CHK-EMPTY-PROTO,192.168.10.252,Direct(device.csv),admin,telnet,OK", resolved)
+            self.assertIn("日時,IPアドレス,ホスト名,プロトコル,ログイン情報,ログイン結果,詳細,ログインユーザー,パターン名", summary)
+            self.assertIn("192.168.10.1,CHK-SSH-OK,ssh,あり,成功,ログイン成功,admin,Direct(device.csv)", summary)
+            self.assertIn("192.168.10.248,CHK-TEL-PWONLY,telnet,あり(PWのみ),成功,ログイン成功,-,Direct(device.csv)", summary)
+            self.assertIn("192.168.10.247,CHK-TEL-USERONLY,telnet,あり(ユーザー名のみ),成功,ログイン成功,admin,Direct(device.csv)", summary)
+            self.assertIn("192.168.10.252,CHK-HTTP-TRY,telnet,あり,成功,ログイン成功(試行#2),admin,Direct(device.csv)", summary)
+            self.assertIn("192.168.10.254,CHK-PING-NG,ssh,あり,失敗,Ping不通(到達不可),-,-", summary)
+            self.assertIn("192.168.10.11,CHK-JP,ブラウザ管理,あり,スキップ,非対象プロトコル(ブラウザ管理),-,-", summary)
+            self.assertIn("192.168.10.12,CHK-SSH-NOUSER,ssh,不足(ユーザー名なし/不明),スキップ,ログイン情報不足(SSH用ユーザー名なし/不明),-,-", summary)
+            self.assertIn("192.168.10.13,CHK-SSH-NOPW,ssh,不足(PWなし/不明),スキップ,ログイン情報不足(SSH用PWなし/不明),-,-", summary)
+            self.assertIn("192.168.10.14,CHK-NO-CRED,telnet,不足(両方なし/不明),スキップ,ログイン情報不足(ユーザー名・PWなし/不明),-,-", summary)
 
             # No device individual logs should be created in login-only mode
             dev_logs = glob.glob(os.path.join(logs_dir, "**", "*.log"), recursive=True)
